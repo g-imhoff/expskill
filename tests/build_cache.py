@@ -46,6 +46,8 @@ def shared_artifact(builder_name: str, root: Path | str | None = None) -> Path:
         from scripts.build_claude_package import build_claude_package as builder
     elif builder_name == "hermes":
         from scripts.build_hermes_package import build_hermes_package as builder
+    elif builder_name == "antigravity":
+        from scripts.build_antigravity_package import build_antigravity_package as builder
     else:
         raise ValueError(f"unknown builder: {builder_name!r}")
     parent = tempfile.mkdtemp(prefix=f"shared-{builder_name}-")

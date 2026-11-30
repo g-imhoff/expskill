@@ -73,6 +73,10 @@ elif name == "hermes":
     if state.get("hermes-ref") and "--force" not in args:
         sys.exit("plugin already installed; use --force for a new pin")
     state["hermes-ref"] = args[args.index("--ref") + 1]
+elif name == "agy":
+    if args[:2] == ["plugin", "install"]:
+        state["agy-target"] = args[2] if len(args) > 2 else None
+        state["agy-installs"] = state.get("agy-installs", 0) + 1
 elif name == "claude":
     if args[:2] == ["plugin", "marketplace"]:
         if args[2:3] == ["list"]:
@@ -169,6 +173,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("OpenCode", result.stdout)
         self.assertIn("Hermes", result.stdout)
         self.assertIn("Claude Code", result.stdout)
+        self.assertIn("Antigravity", result.stdout)
         self.assertEqual(self.calls(), [
             ["opencode", "plugin", "list"],
             ["opencode", "plugin", "add", "opencode-expskill"],
@@ -250,6 +255,29 @@ class InstallerTests(unittest.TestCase):
         self.assert_failed(self.run_installer("4\n"), "git")
         self.assertEqual(self.calls(), [])
 
+    def test_antigravity_installs_and_updates_from_branch_url(self):
+        self.commands("git", "agy")
+        for selection in ("5\n", "Antigravity\n", "agy\n"):
+            with self.subTest(selection=selection.strip()):
+                self.log.unlink(missing_ok=True)
+                result = self.run_installer(selection)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.calls(), [
+                    ["git", "ls-remote", REMOTE, "refs/heads/antigravity-dist"],
+                    ["agy", "plugin", "install", REMOTE[:-4] + "/tree/antigravity-dist"],
+                ])
+                self.assertIn("installed or updated successfully for Antigravity", result.stdout)
+        self.assertEqual(self.state()["agy-installs"], 3)
+
+    def test_antigravity_missing_prerequisites_and_failure_are_actionable(self):
+        self.assert_failed(self.run_installer("5\n"), "agy")
+        self.commands("agy")
+        self.assert_failed(self.run_installer("5\n"), "git")
+        self.assertEqual(self.calls(), [])
+        self.commands("git")
+        self.assert_failed(self.run_installer("5\n", FAIL_STEP="agy"), "Antigravity installation or update failed")
+        self.assertEqual(len(self.calls()), 2)
+
     def test_multiple_hosts_install_in_selection_order(self):
         self.commands("opencode", "git", "hermes")
         result = self.run_installer("2 3\n")
@@ -272,11 +300,11 @@ class InstallerTests(unittest.TestCase):
 
     def test_all_hosts_installs_each_provider_once(self):
         self.codex_commands()
-        self.commands("opencode", "hermes", "claude")
+        self.commands("opencode", "hermes", "claude", "agy")
         result = self.run_installer("ALL\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([call[0] for call in self.calls()], ["git", "codex", "codex", "codex", "opencode", "opencode", "opencode", "git", "hermes", "git", "claude", "claude", "claude", "claude"])
-        for host in ("Codex", "OpenCode", "Hermes", "Claude Code"):
+        self.assertEqual([call[0] for call in self.calls()], ["git", "codex", "codex", "codex", "opencode", "opencode", "opencode", "git", "hermes", "git", "claude", "claude", "claude", "claude", "git", "agy"])
+        for host in ("Codex", "OpenCode", "Hermes", "Claude Code", "Antigravity"):
             self.assertIn("installed or updated successfully for " + host, result.stdout)
 
     def test_duplicate_hosts_are_not_reinstalled(self):
@@ -387,7 +415,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_rerun_updates_all_hosts_to_new_release_and_backs_up_edited_profiles(self):
         self.codex_commands()
-        self.commands("opencode", "hermes", "claude")
+        self.commands("opencode", "hermes", "claude", "agy")
         first = self.run_installer("all\n")
         self.assertEqual(first.returncode, 0, first.stderr)
         agents = self.home / ".codex" / "agents"
@@ -413,6 +441,8 @@ class InstallerTests(unittest.TestCase):
             ["claude", "plugin", "marketplace", "update", "expskill"],
             ["claude", "plugin", "list", "--json"],
             ["claude", "plugin", "update", "expskill@expskill"],
+            ["git", "ls-remote", REMOTE, "refs/heads/antigravity-dist"],
+            ["agy", "plugin", "install", REMOTE[:-4] + "/tree/antigravity-dist"],
         ])
         self.assertEqual(self.state()["codex-marketplace"], next_sha)
         self.assertEqual(self.state()["hermes-ref"], next_sha)
@@ -420,6 +450,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.state()["claude-marketplace"], REMOTE + "#claude-dist")
         self.assertTrue(self.state()["claude-marketplace-updated"])
         self.assertEqual(self.state()["claude-updated"], "expskill@expskill")
+        self.assertEqual(self.state()["agy-target"], REMOTE[:-4] + "/tree/antigravity-dist")
+        self.assertEqual(self.state()["agy-installs"], 2)
         self.assertEqual((agents / "designer.toml").read_text(), "new release\n")
         backups = list((agents.parent / "agent-backups").glob("expskill-backup-*"))
         self.assertEqual(len(backups), 1)

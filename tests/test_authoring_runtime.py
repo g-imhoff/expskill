@@ -45,7 +45,7 @@ class AuthoringRuntimeTests(unittest.TestCase):
         self.assertNotIn(RULE, UNSLOP_SKILL.read_text())
 
     def test_packages_and_fresh_agent_profiles_carry_the_rule(self) -> None:
-        for host in ("codex", "opencode", "hermes"):
+        for host in ("codex", "opencode", "hermes", "antigravity"):
             with self.subTest(host=host):
                 package = shared_artifact(host)
                 self.assertEqual((package / "assets/authoring-runtime.json").read_bytes(), POLICY.read_bytes())
@@ -78,6 +78,25 @@ class AuthoringRuntimeTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
                 self.assertEqual(context, RULE)
+
+    def test_antigravity_injects_the_rule_into_session_start(self) -> None:
+        package = shared_artifact("antigravity")
+        config = json.loads((package / "hooks.json").read_text())
+        handlers = config["expskill-runtime"]["SessionStart"]
+        self.assertTrue(any("inject_authoring.py" in handler["command"] for handler in handlers))
+        env = dict(os.environ)
+        env.pop("PLUGIN_ROOT", None)
+        result = subprocess.run(
+            [sys.executable, str(package / "hooks/inject_authoring.py")],
+            input=json.dumps({"hookEventName": "SessionStart", "conversationId": "c1"}),
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(
+            payload,
+            {"injectSteps": [{"systemMessage": {"systemMessage": RULE}}]},
+        )
 
     @unittest.skipUnless(shutil.which("node"), "node is required")
     def test_opencode_injects_into_v1_and_v2_sessions_and_compaction(self) -> None:

@@ -1,0 +1,16 @@
+{
+  "expskill-runtime": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/inject_authoring.py",
+        "timeout": 3
+      },
+      {
+        "type": "command",
+        "command": "python3 ./hooks/inject_unslop.py",
+        "timeout": 3
+      }
+    ]
+  }
+}

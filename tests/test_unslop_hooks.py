@@ -21,6 +21,9 @@ HERMES_HOOK = PLUGIN_ROOT / "content" / "scripts" / "hermes_unslop.py"
 CLAUDE_HOOKS = PLUGIN_ROOT / "claude" / "hooks"
 CLAUDE_INJECT = CLAUDE_HOOKS / "inject_unslop.py"
 CLAUDE_HOOKS_JSON = CLAUDE_HOOKS / "hooks.json"
+ANTIGRAVITY_ROOT = PLUGIN_ROOT / "antigravity"
+ANTIGRAVITY_INJECT = ANTIGRAVITY_ROOT / "hooks" / "inject_unslop.py"
+ANTIGRAVITY_HOOKS_JSON = ANTIGRAVITY_ROOT / "hooks.json"
 OPENCODE_V2_PLUGIN = PLUGIN_ROOT / "opencode" / "plugins" / "unslop-v2.ts"
 SKILL_MD = PLUGIN_ROOT / "content" / "skills" / "unslop" / "SKILL.md"
 POLICY_JSON = PLUGIN_ROOT / "content" / "policies" / "unslop-runtime.json"
@@ -203,6 +206,44 @@ class ClaudeHookTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
         result = self._run_claude_inject(None, raw="{not json")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+
+class AntigravityHookTests(unittest.TestCase):
+    def _run_antigravity_inject(self, payload: dict | None, raw: str | None = None):
+        env = dict(os.environ)
+        env["PLUGIN_ROOT"] = str(PLUGIN_ROOT)
+        stdin = raw if raw is not None else json.dumps(payload)
+        return subprocess.run(
+            [sys.executable, str(ANTIGRAVITY_INJECT)],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+
+    def test_hooks_json_wires_session_start(self) -> None:
+        config = json.loads(ANTIGRAVITY_HOOKS_JSON.read_text(encoding="utf-8"))
+        handlers = config["expskill-runtime"]["SessionStart"]
+        self.assertTrue(any("inject_unslop.py" in item["command"] for item in handlers))
+
+    def test_session_start_loads_scope_in_inject_steps(self) -> None:
+        policy = json.loads(POLICY_JSON.read_text(encoding="utf-8"))
+        result = self._run_antigravity_inject({"hookEventName": "SessionStart"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(
+            payload,
+            {"injectSteps": [{"systemMessage": {"systemMessage": policy["scope"]}}]},
+        )
+
+    def test_unknown_event_and_invalid_json_are_silent(self) -> None:
+        result = self._run_antigravity_inject({"hookEventName": "PreToolUse"})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        result = self._run_antigravity_inject(None, raw="{not json")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
 
