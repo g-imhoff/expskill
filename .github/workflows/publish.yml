@@ -36,6 +36,8 @@ jobs:
           tests/test_hermes_package.py
           tests/test_claude_contract.py
           tests/test_claude_package.py
+          tests/test_antigravity_contract.py
+          tests/test_antigravity_package.py
           tests/test_opencode_contract.py
           tests/test_opencode_package.py
           tests/test_skill_structure.py
@@ -295,6 +297,57 @@ jobs:
             echo '```'
             echo "sha=\"\$(git ls-remote https://github.com/${{ github.repository }}.git hermes-dist | cut -f1 | sort -u)\""
             echo "hermes plugins install https://github.com/${{ github.repository }}.git --ref \"\$sha\""
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_AUTHOR_NAME: g-imhoff
+          GIT_AUTHOR_EMAIL: 152416066+g-imhoff@users.noreply.github.com
+          GIT_COMMITTER_NAME: g-imhoff
+          GIT_COMMITTER_EMAIL: 152416066+g-imhoff@users.noreply.github.com
+
+  publish-antigravity-dist:
+    needs: [validate, check-release, networked-validate]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build antigravity package
+        run: |
+          artifact_root="$(mktemp -d)/antigravity-expskill"
+          python3 scripts/build_antigravity_package.py "$artifact_root"
+          echo "ARTIFACT_ROOT=$artifact_root" >> "$GITHUB_ENV"
+      - name: Publish antigravity-dist branch and tag
+        # The Antigravity CLI installs from a GitHub branch URL, so the built
+        # plugin is published as the root of the orphan antigravity-dist branch:
+        #   agy plugin install https://github.com/<owner>/<repo>/tree/antigravity-dist
+        run: |
+          set -e
+          work="$(mktemp -d)/dist"
+          git init -q "$work"
+          cp -r "$ARTIFACT_ROOT"/. "$work"/
+          git -C "$work" add -A
+          git -C "$work" config user.name "g-imhoff"
+          git -C "$work" config user.email "152416066+g-imhoff@users.noreply.github.com"
+          git -C "$work" var GIT_AUTHOR_IDENT
+          git -C "$work" var GIT_COMMITTER_IDENT
+          git -C "$work" commit -qm "antigravity dist ${{ github.ref_name }}"
+          git -C "$work" show -s --format='%an <%ae> | %cn <%ce>' HEAD
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$work" remote add origin "$remote"
+          git -C "$work" push --force origin "HEAD:refs/heads/antigravity-dist"
+          git -C "$work" push --force origin "HEAD:refs/tags/antigravity-dist"
+          {
+            echo "## Antigravity dist published"
+            echo ""
+            echo "Install with the Antigravity CLI:"
+            echo '```'
+            echo "agy plugin install https://github.com/${{ github.repository }}/tree/antigravity-dist"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
         env:

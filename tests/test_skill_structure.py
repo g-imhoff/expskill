@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.build_antigravity_package import build_antigravity_package
 from scripts.build_claude_package import build_claude_package
 from scripts.build_codex_marketplace import build_codex_marketplace
 from scripts.build_hermes_package import build_hermes_package
@@ -20,6 +21,7 @@ SKILLS = PLUGIN / "content" / "skills"
 AGENTS = PLUGIN / "content" / "agents"
 LINE_BUDGET_SKILLS = ("roast-loop", "roast", "review")
 DIGEST_BUILDERS = (
+    ("antigravity", build_antigravity_package),
     ("claude", build_claude_package),
     ("hermes", build_hermes_package),
     ("opencode", build_opencode_package),
@@ -87,7 +89,7 @@ class SkillStructureTests(unittest.TestCase):
 
         for host, builder in DIGEST_BUILDERS:
             with self.subTest(host=host):
-                if host in ("claude", "hermes", "opencode"):
+                if host in ("antigravity", "claude", "hermes", "opencode"):
                     check(shared_artifact(host))
                 else:
                     with tempfile.TemporaryDirectory() as temporary:

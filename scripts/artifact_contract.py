@@ -17,11 +17,15 @@ PROVENANCE_SCHEMA_VERSION = "opencode-provenance.v2"
 CODEX_PROVENANCE_SCHEMA_VERSION = "codex-provenance.v1"
 CLAUDE_PROVENANCE_SCHEMA_VERSION = "claude-provenance.v1"
 HERMES_PROVENANCE_SCHEMA_VERSION = "hermes-provenance.v1"
+ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION = "antigravity-provenance.v1"
 PLATFORM_FILES = ("agents.json", "package.json", "README.md", "LICENSE", "index.js")
 PLATFORM_SOURCE_FILES = ("agents.json", "package.json", "LICENSE", "index.js")
 PLATFORM_PLUGIN_DIRECTORY = "plugins"
 PLATFORM_PLUGIN_FILES = ("authoring.js", "execution-policy.js", "unslop-v2.ts", "unslop.js")
 HERMES_PLATFORM_FILES = ("plugin.json", "agents.json", "plugin.yaml", "__init__.py")
+ANTIGRAVITY_PLATFORM_FILES = ("plugin.json", "hooks.json")
+ANTIGRAVITY_HOOK_SCRIPTS = ("inject_authoring.py", "inject_unslop.py")
+ANTIGRAVITY_README_SOURCE = Path("content/docs/antigravity.md")
 OPENCODE_README_SOURCE = Path("content/docs/opencode.md")
 # These are canonical source paths.  The target-relative paths are deliberately
 # separate: host packages may render a conventional top-level runtime layout
@@ -215,6 +219,67 @@ def claude_provenance(inputs: Sequence[Mapping[str, str]]) -> bytes:
     import json
 
     payload = {"schema_version": CLAUDE_PROVENANCE_SCHEMA_VERSION, "inputs": list(inputs)}
+    return (
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+
+
+def antigravity_artifact_output_relative(source_relative: str | os.PathLike[str]) -> str | None:
+    """Map a repository source path to its Antigravity plugin artifact path."""
+
+    try:
+        lexical = os.fspath(source_relative)
+    except TypeError:
+        return None
+    if type(lexical) is not str:
+        return None
+    if not lexical or "\\" in lexical or "\x00" in lexical:
+        return None
+    components = lexical.split("/")
+    absolute = lexical.startswith("/") or (
+        len(lexical) >= 3 and lexical[1] == ":" and lexical[2] == "/"
+    )
+    if absolute or any(component in {"", ".", ".."} for component in components):
+        return None
+
+    relative = Path(*components)
+    package_marker = Path("plugins") / "expskill"
+    if relative.parts[:2] != package_marker.parts:
+        return None
+    within = Path(*relative.parts[2:])
+    for source_root, output_root in COPY_TREE_OUTPUTS.items():
+        if within == source_root:
+            return output_root.as_posix()
+        if len(within.parts) > len(source_root.parts) and within.parts[: len(source_root.parts)] == source_root.parts:
+            return (output_root / Path(*within.parts[len(source_root.parts) :])).as_posix()
+    if within in COPY_FILE_OUTPUTS:
+        return COPY_FILE_OUTPUTS[within].as_posix()
+    if within == ANTIGRAVITY_README_SOURCE:
+        return "README.md"
+    if len(within.parts) > len(COPY_LICENSES.parts) and within.parts[: len(COPY_LICENSES.parts)] == COPY_LICENSES.parts:
+        return (COPY_LICENSES_OUTPUT / Path(*within.parts[len(COPY_LICENSES.parts) :])).as_posix()
+    if (
+        len(within.parts) == 2
+        and within.parts[0] == "antigravity"
+        and within.parts[1] in ANTIGRAVITY_PLATFORM_FILES
+    ):
+        return within.parts[1]
+    if (
+        len(within.parts) == 3
+        and within.parts[0] == "antigravity"
+        and within.parts[1] == "hooks"
+        and within.parts[2] in ANTIGRAVITY_HOOK_SCRIPTS
+    ):
+        return (Path("hooks") / within.parts[2]).as_posix()
+    return None
+
+
+def antigravity_provenance(inputs: Sequence[Mapping[str, str]]) -> bytes:
+    """Return the exact UTF-8 bytes required for the Antigravity ``provenance.json``."""
+
+    import json
+
+    payload = {"schema_version": ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION, "inputs": list(inputs)}
     return (
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")

@@ -23,10 +23,10 @@ resolve_release() {
     fi
 }
 
-printf 'Install ExpSkill into:\n  1) Codex\n  2) OpenCode\n  3) Hermes\n  4) Claude Code\n  all) All providers\n'
+printf 'Install ExpSkill into:\n  1) Codex\n  2) OpenCode\n  3) Hermes\n  4) Claude Code\n  5) Antigravity\n  all) All providers\n'
 while :; do
-    printf 'Choose providers (e.g. 1 4, or all): '
-    IFS= read -r selection || fail 'No provider selection received. Run again and choose 1, 2, 3, 4, or all.'
+    printf 'Choose providers (e.g. 1 5, or all): '
+    IFS= read -r selection || fail 'No provider selection received. Run again and choose 1, 2, 3, 4, 5, or all.'
     hosts=()
     valid=true
     IFS=$' ,\t' read -r -a choices <<< "$selection"
@@ -36,7 +36,8 @@ while :; do
             2|[Oo][Pp][Ee][Nn][Cc][Oo][Dd][Ee]) add_host OpenCode ;;
             3|[Hh][Ee][Rr][Mm][Ee][Ss]) add_host Hermes ;;
             4|[Cc][Ll][Aa][Uu][Dd][Ee]*) add_host Claude ;;
-            [Aa][Ll][Ll]) add_host Codex; add_host OpenCode; add_host Hermes; add_host Claude ;;
+            5|[Aa][Nn][Tt][Ii][Gg][Rr][Aa][Vv][Ii][Tt][Yy]|[Aa][Gg][Yy]) add_host Antigravity ;;
+            [Aa][Ll][Ll]) add_host Codex; add_host OpenCode; add_host Hermes; add_host Claude; add_host Antigravity ;;
             '') ;;
             *) valid=false ;;
         esac
@@ -54,6 +55,7 @@ for host in "${hosts[@]}"; do
         OpenCode) require opencode ;;
         Hermes) require hermes; require git ;;
         Claude) require claude; require git; require python3 ;;
+        Antigravity) require agy; require git ;;
     esac
 done
 
@@ -293,6 +295,14 @@ PY
                 fail 'Claude Code installation failed. Check the error above and network access, then retry.'
         fi
         printf 'ExpSkill installed or updated successfully for Claude Code. Start a new Claude Code session.\n'
+        ;;
+    Antigravity)
+        resolve_release antigravity-dist
+        # Antigravity clones a GitHub branch URL and replaces an existing
+        # installation in place when re-run.
+        agy plugin install "${remote%.git}/tree/antigravity-dist" ||
+            fail 'Antigravity installation or update failed. Check the error above and network access, then retry.'
+        printf 'ExpSkill installed or updated successfully for Antigravity. Start a new Antigravity session.\n'
         ;;
     esac
 done

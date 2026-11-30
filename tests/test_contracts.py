@@ -12,6 +12,7 @@ from unittest import mock
 
 from scripts.build_codex_marketplace import build_codex_marketplace
 from scripts import validate as validate_module
+from scripts.render_antigravity import render_agents as render_antigravity_agents
 from scripts.render_claude import render_agents as render_claude_agents
 from scripts.validate import validate_repository
 from scripts.render_codex import render_agents
@@ -389,6 +390,7 @@ class ContractTests(unittest.TestCase):
         )
         protected_json_files = (
             PLUGIN_ROOT / "content" / "agents.json",
+            PLUGIN_ROOT / "antigravity" / "agents.json",
             PLUGIN_ROOT / "claude" / "agents.json",
             PLUGIN_ROOT / "hermes" / "agents.json",
         )
@@ -1011,6 +1013,43 @@ class ContractTests(unittest.TestCase):
             any("missing its canonical description" in error for error in errors),
             errors,
         )
+
+    def test_antigravity_renderer_dropping_canonical_agent_fields_is_rejected(self) -> None:
+        canonical = json.loads(
+            (PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8")
+        )["agents"]
+        rendered = render_antigravity_agents(ROOT)
+        mutations = (
+            (
+                "description",
+                lambda text, entry: text.replace(
+                    json.dumps(entry["description"].strip(), ensure_ascii=False), '""'
+                ),
+            ),
+            (
+                "closing",
+                lambda text, entry: text.replace(entry["closing"].strip(), ""),
+            ),
+        )
+        for field, drop in mutations:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
+                artifact = Path(temporary) / "artifact"
+                agents_root = artifact / "agents"
+                agents_root.mkdir(parents=True)
+                dropped = {
+                    name: drop(text, canonical[name]) for name, text in rendered.items()
+                }
+                for name, text in dropped.items():
+                    (agents_root / f"{name}.md").write_text(text, encoding="utf-8")
+                errors: list[str] = []
+                with mock.patch.object(
+                    validate_module, "render_antigravity_agents", return_value=dropped
+                ):
+                    validate_module._validate_antigravity_agents(ROOT, artifact, errors)
+                self.assertTrue(
+                    any(f"is missing its canonical {field}" in error for error in errors),
+                    errors,
+                )
 
     def test_plan_graph_helper_is_unique_nonempty_and_package_owned(self) -> None:
         """Regression: graph-backed phases must not load a missing or shadow helper."""
