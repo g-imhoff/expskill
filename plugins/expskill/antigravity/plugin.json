@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "expskill",
   "displayName": "ExpSkill",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "ExpSkill lifecycle skills, agents, and helpers for Antigravity, generated from the canonical content tree.",
   "license": "MIT",
   "repository": "https://github.com/g-imhoff/expskill",
