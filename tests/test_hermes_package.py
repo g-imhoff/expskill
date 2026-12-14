@@ -12,12 +12,11 @@ from pathlib import Path
 
 from scripts.artifact_contract import HERMES_PROVENANCE_SCHEMA_VERSION
 from scripts.build_hermes_package import BuildError, build_hermes_package
-from scripts.render_hermes import render_agents, skill_inventory
+from scripts.render_opencode import skill_inventory
 from tests.build_cache import shared_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_ROOT = ROOT / "plugins" / "expskill"
 
 
 def hermes_cli() -> Path | None:
@@ -103,7 +102,7 @@ class HermesPackageTests(unittest.TestCase):
                 root,
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".testbin"),
             )
-            (root / "plugins" / "expskill" / "hermes" / "agents").mkdir()
+            (root / "plugins" / "expskill" / "hermes" / "skills").mkdir()
             artifact = Path(temporary) / "artifact"
             with self.assertRaisesRegex(BuildError, "roster is invalid"):
                 build_hermes_package(root, artifact)
@@ -128,20 +127,7 @@ class HermesPackageTests(unittest.TestCase):
         self.assertEqual(
             sorted(path.name for path in (artifact / "skills").iterdir()), list(names)
         )
-        self.assertEqual(len(names), 17)
-
-    def test_agents_match_pure_renderer(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        actual = {
-            path.name
-            for path in (artifact / "agents").iterdir()
-            if path.is_file() and not path.is_symlink()
-        }
-        self.assertEqual(actual, {f"{name}.md" for name in rendered})
-        for name, contents in rendered.items():
-            with self.subTest(agent=name):
-                self.assertEqual((artifact / "agents" / f"{name}.md").read_text(encoding="utf-8"), contents)
+        self.assertEqual(len(names), 5)
 
     def test_built_package_passes_hermes_plugin_validation(self) -> None:
         cli = hermes_cli()

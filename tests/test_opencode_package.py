@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 import unittest
@@ -33,8 +32,7 @@ needs_node_and_npm = unittest.skipUnless(
     NODE and NPM, "node and npm are required for the opencode package smoke test"
 )
 
-EXPECTED_EXPORTS = ("ExecutionPolicyPlugin", "ExpSkillPlugin", "UnslopPlugin", "default")
-SHARED_HELPERS = ("design_state.py", "plan_graph.py", "worktrees.py")
+EXPECTED_EXPORTS = ("ExpSkillPlugin", "UnslopPlugin", "default")
 THIRD_PARTY_LICENSES = ("mattpocock-skills-MIT.txt", "pstack-MIT.txt")
 
 
@@ -1520,18 +1518,14 @@ class OpencodePackageTests(unittest.TestCase):
             )
 
     def test_descriptor_bound_output_rejects_descendant_source_parent_fd(self) -> None:
-        source_descendant = PLUGIN_ROOT / ".descriptor-bound-source-parent"
-        source_descendant.mkdir()
-        try:
-            with tempfile.TemporaryDirectory() as temporary:
-                lexical_output = Path(temporary) / "descendant-decoy" / "artifact"
-                self._assert_descriptor_bound_source_parent_rejected(
-                    source_descendant,
-                    lexical_output,
-                    watched_source_dirs=(ROOT, PLUGIN_ROOT, source_descendant),
-                )
-        finally:
-            source_descendant.rmdir()
+        source_descendant = PLUGIN_ROOT / "content" / "skills"
+        with tempfile.TemporaryDirectory() as temporary:
+            lexical_output = Path(temporary) / "descendant-decoy" / "artifact"
+            self._assert_descriptor_bound_source_parent_rejected(
+                source_descendant,
+                lexical_output,
+                watched_source_dirs=(ROOT, PLUGIN_ROOT, source_descendant),
+            )
 
     def test_descriptor_bound_output_rejects_repository_root_or_ancestor_parent_fd(
         self,
@@ -1836,17 +1830,6 @@ class OpencodePackageTests(unittest.TestCase):
                         f"tarball changed {len(changed_skills)} shared skill files"
                     )
 
-                for helper in SHARED_HELPERS:
-                    contents = packed_bytes(f"scripts/{helper}")
-                    source = PLUGIN_ROOT / "content" / "scripts" / helper
-                    if contents is not None and contents != source.read_bytes():
-                        problems.append(f"tarball changed shared helper scripts/{helper}")
-
-                policy = packed_bytes("assets/execution-policy.json")
-                policy_source = PLUGIN_ROOT / "content" / "policies" / "execution-policy.json"
-                if policy is not None and policy != policy_source.read_bytes():
-                    problems.append("tarball changed assets/execution-policy.json")
-
                 for license_name in THIRD_PARTY_LICENSES:
                     contents = packed_bytes(f"third-party/licenses/{license_name}")
                     source = PLUGIN_ROOT / "content" / "third-party" / "licenses" / license_name
@@ -1896,11 +1879,11 @@ class OpencodePackageTests(unittest.TestCase):
                 import_script = """
 const plugin = await import("opencode-expskill");
 const names = Object.keys(plugin).sort();
-const expected = ["ExecutionPolicyPlugin", "ExpSkillPlugin", "UnslopPlugin", "default"];
+const expected = ["ExpSkillPlugin", "UnslopPlugin", "default"];
 if (JSON.stringify(names) !== JSON.stringify(expected)) {
   throw new Error(`unexpected exports: ${JSON.stringify(names)}`);
 }
-for (const name of ["ExecutionPolicyPlugin", "ExpSkillPlugin", "UnslopPlugin"]) {
+for (const name of ["ExpSkillPlugin", "UnslopPlugin"]) {
   if (typeof plugin[name] !== "function") {
     throw new Error(`${name} is not a plugin function`);
   }
@@ -1911,24 +1894,6 @@ if (
   plugin.default.server !== plugin.ExpSkillPlugin
 ) {
   throw new Error("installed package has an invalid native plugin default");
-}
-const policyHooks = await plugin.ExecutionPolicyPlugin({});
-const args = { subagent_type: "implementer" };
-for (let index = 0; index < 30; index++) {
-  const input = { tool: "task", sessionID: "packed-policy", callID: `call-${index}` };
-  await policyHooks["tool.execute.before"](input, { args });
-  await policyHooks["tool.execute.after"]({ ...input, args }, {});
-}
-let blocked = false;
-try {
-  await policyHooks["tool.execute.before"](
-    { tool: "task", sessionID: "packed-policy", callID: "call-30" }, { args },
-  );
-} catch (error) {
-  blocked = error.message.includes("budget exhausted");
-}
-if (!blocked) {
-  throw new Error("installed ExecutionPolicyPlugin did not enforce its packaged budget");
 }
 const hooks = await plugin.UnslopPlugin({});
 const output = { system: ["base instructions"] };
@@ -1994,52 +1959,6 @@ console.log(JSON.stringify(names));
                             problems.append(f"installed package exports are {exported!r}")
 
             self.assertEqual(problems, [], "\n".join(problems))
-
-    @needs_node_and_npm
-    def test_npm_pack_omits_python_caches_after_packaged_helper_runs(self) -> None:
-        assert NPM is not None
-        with tempfile.TemporaryDirectory() as temporary:
-            temporary_root = Path(temporary)
-            package = temporary_root / "package"
-            build_opencode_package(ROOT, package)
-            helper_env = dict(os.environ)
-            helper_env.pop("PYTHONDONTWRITEBYTECODE", None)
-            helper_result = run(
-                [sys.executable, "-c", "import plan_graph"],
-                package / "scripts",
-                env=helper_env,
-            )
-            self.assertEqual(
-                helper_result.returncode,
-                0,
-                f"packaged helper failed:\n{helper_result.stdout}\n{helper_result.stderr}",
-            )
-            self.assertTrue(
-                any(
-                    is_python_cache(path.relative_to(package))
-                    for path in (package / "scripts").rglob("*")
-                ),
-                "packaged helper did not leave a Python cache to exercise npm ignores",
-            )
-            pack_result = run(
-                [NPM, "pack", "--json", "--pack-destination", str(temporary_root)],
-                package,
-            )
-            self.assertEqual(
-                pack_result.returncode,
-                0,
-                f"npm pack failed:\n{pack_result.stdout}\n{pack_result.stderr}",
-            )
-            report = json.loads(pack_result.stdout)
-            self.assertEqual(len(report), 1, report)
-            tarball = temporary_root / report[0]["filename"]
-            with tarfile.open(tarball, "r:gz") as archive:
-                caches = sorted(
-                    member.name
-                    for member in archive.getmembers()
-                    if is_python_cache(Path(member.name))
-                )
-            self.assertEqual(caches, [])
 
 
 if __name__ == "__main__":

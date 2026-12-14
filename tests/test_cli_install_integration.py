@@ -2,13 +2,13 @@
 
 This suite needs the opt-in variable ``EXPSKILL_RUN_NETWORK_TESTS`` set to an
 enabling value such as ``1``.  Without it the suite is skipped.  It also
-refuses to run inside a pytest-xdist worker, because both networked suites
-install into the same verified CLI cache: run it with ``-n 0``.
+refuses to run inside a pytest-xdist worker, because every worker installs
+into the same verified CLI cache: run it with ``-n 0``.
 
 The default ``required`` mode fails closed when a pinned CLI cannot be
 verified. Set ``EXPSKILL_CLI_MODE=optional`` only for an explicitly requested
 local/offline run that may skip acquisition failures. Explicit executable
-overrides also require their companion SHA-256 variables; see the root README.
+overrides also require their companion SHA-256 variables.
 No model calls are made: only install, list, and remove commands run, so no
 authentication is required.
 """
@@ -47,19 +47,7 @@ from scripts.build_opencode_package import build_opencode_package
 ROOT = Path(__file__).resolve().parents[1]
 BIN_DIR = ROOT / ".testbin"
 
-CODEX_VERSION = "0.153.4"
-CODEX_TAG = "rust-v0.153.4"
-OPENCODE_VERSION = "1.18.29"
-
-AGENTS = (
-    "explorer",
-    "planner",
-    "designer",
-    "implementer",
-    "test-engineer",
-    "review",
-    "spec",
-)
+SKILLS = {path.parent.name for path in (ROOT / "plugins" / "expskill" / "content" / "skills").glob("*/SKILL.md")}
 
 COMMAND_TIMEOUT = 300
 
@@ -101,14 +89,8 @@ def _run(
     )
 
 
-def _run_json(
-    command: list[str],
-    extra_env: dict[str, str] | None = None,
-    *,
-    cwd: Path | None = None,
-    unset_env: tuple[str, ...] = (),
-) -> object:
-    result = _run(command, extra_env, cwd=cwd, unset_env=unset_env)
+def _run_json(command: list[str], extra_env: dict[str, str] | None = None) -> object:
+    result = _run(command, extra_env)
     if result.returncode != 0:
         raise AssertionError(
             f"command failed: {' '.join(command)}\nstdout: {result.stdout}\nstderr: {result.stderr}"
@@ -122,37 +104,6 @@ def _run_json(
         )
 
 
-def _await_agent_list(
-    opencode: list[str],
-    env: dict[str, str],
-    names: tuple[str, ...],
-    *,
-    cwd: Path | None = None,
-    unset_env: tuple[str, ...] = (),
-) -> str:
-    """Poll agent list until every expected agent is detected.
-
-    Agent discovery can lag behind the install on a fresh config directory,
-    so this waits briefly instead of asserting on a single snapshot.
-    """
-    import time as _time
-
-    deadline = _time.monotonic() + 90
-    last_stdout = ""
-    last_stderr = ""
-    while True:
-        result = _run(opencode + ["agent", "list"], env, cwd=cwd, unset_env=unset_env)
-        last_stdout = result.stdout
-        last_stderr = result.stderr
-        if result.returncode == 0 and all(name in result.stdout for name in names):
-            return result.stdout
-        if _time.monotonic() >= deadline:
-            raise AssertionError(
-                f"agents never detected: {names}\nstdout: {last_stdout}\nstderr: {last_stderr}"
-            )
-        _time.sleep(0.5)
-
-
 @needs_network_tests
 @needs_serial_run
 class CliInstallIntegrationTests(unittest.TestCase):
@@ -161,7 +112,7 @@ class CliInstallIntegrationTests(unittest.TestCase):
         cls.codex_bin = _ensure_binary("codex")
         cls.opencode_bin = _ensure_binary("opencode")
 
-    def test_codex_cli_installs_plugin_and_copies_profiles(self) -> None:
+    def test_codex_cli_installs_and_removes_plugin(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             codex_home = root / "codex-home"
@@ -188,23 +139,8 @@ class CliInstallIntegrationTests(unittest.TestCase):
             installed_path = Path(str(plugin.get("installedPath")))
             self.assertEqual(
                 {path.parents[1].name for path in installed_path.glob("skills/*/agents/openai.yaml")},
-                {path.parent.name for path in (ROOT / "plugins" / "expskill" / "content" / "skills").glob("*/SKILL.md")},
+                SKILLS,
             )
-
-            # Codex plugins do not register agent profiles: copy the seven
-            # TOML profiles shipped inside the installed plugin into the
-            # Codex agents directory, exactly as the README documents.
-            agents_root = codex_home / "agents"
-            agents_root.mkdir(parents=True, exist_ok=True)
-            packaged_agents = sorted(installed_path.glob("agents/*.toml"))
-            self.assertEqual(len(packaged_agents), len(AGENTS))
-            for profile in packaged_agents:
-                shutil.copy2(profile, agents_root / profile.name)
-            for name in AGENTS:
-                with self.subTest(agent=name):
-                    link = agents_root / f"{name}.toml"
-                    self.assertTrue(link.is_file(), f"missing agent profile: {link}")
-                    self.assertFalse(link.is_symlink(), f"agent profile must be a copy: {link}")
 
             listed = _run_json(codex + ["plugin", "list", "--json"], env)
             assert isinstance(listed, dict)
@@ -217,17 +153,6 @@ class CliInstallIntegrationTests(unittest.TestCase):
             ]
             self.assertEqual(len(matches), 1)
             self.assertTrue(matches[0].get("enabled"))
-
-            uninstaller = _run(
-                ["rm", *(str(agents_root / f"{name}.toml") for name in AGENTS)], env
-            )
-            self.assertEqual(uninstaller.returncode, 0, uninstaller.stderr)
-            remaining = (
-                [path for path in agents_root.iterdir() if path.name.startswith("expskill-")]
-                if agents_root.is_dir()
-                else []
-            )
-            self.assertEqual(remaining, [])
 
             self.assertEqual(
                 _run(codex + ["plugin", "remove", "expskill@expskill", "--json"], env).returncode,
@@ -347,52 +272,12 @@ class CliInstallIntegrationTests(unittest.TestCase):
             assert isinstance(startup_config, dict)
             commands = startup_config.get("command", {})
             self.assertIsInstance(commands, dict)
-            for name in (
-                "brainstorm",
-                "correct",
-                "design",
-                "grill-me",
-                "implement",
-                "plan",
-                "review",
-                "setup-design",
-                "setup-test",
-                "skill-builder",
-                "test",
-                "unslop",
-                "use-expskill",
-            ):
+            for name in sorted(SKILLS):
                 with self.subTest(command=name):
                     self.assertIn(name, commands)
             skills = startup_config.get("skills", {})
             self.assertIsInstance(skills, dict)
             self.assertIn(str(package_root / "skills"), skills.get("paths", []))
-
-            agents_stdout = _await_agent_list(
-                opencode,
-                env,
-                AGENTS,
-                cwd=project_dir,
-                unset_env=("EXPSKILL_HOME",),
-            )
-            for name in AGENTS:
-                with self.subTest(agent=name):
-                    self.assertIn(name, agents_stdout)
-
-            for name in AGENTS:
-                with self.subTest(agent_options=name):
-                    details = _run_json(
-                        opencode + ["debug", "agent", name],
-                        env,
-                        cwd=project_dir,
-                        unset_env=("EXPSKILL_HOME",),
-                    )
-                    self.assertIsInstance(details, dict)
-                    assert isinstance(details, dict)
-                    options = details.get("options")
-                    self.assertIsInstance(options, dict)
-                    assert isinstance(options, dict)
-                    self.assertEqual(options.get("reasoningEffort"), "xhigh")
 
 
 if __name__ == "__main__":

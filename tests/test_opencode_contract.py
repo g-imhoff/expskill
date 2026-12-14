@@ -3,14 +3,12 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
 from scripts.build_opencode_package import BuildError, build_opencode_package
 from scripts.render_opencode import (
     OPENCODE_DESCRIPTION_MAX_LENGTH,
-    render_agents,
     skill_inventory,
 )
 from scripts.validate import _parse_frontmatter, _parse_overlay_frontmatter, validate_repository
@@ -18,15 +16,6 @@ from scripts.validate import _parse_frontmatter, _parse_overlay_frontmatter, val
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
-AGENTS = (
-    "explorer",
-    "planner",
-    "designer",
-    "implementer",
-    "test-engineer",
-    "review",
-    "spec",
-)
 
 
 class OpencodeContractTests(unittest.TestCase):
@@ -92,7 +81,7 @@ class OpencodeContractTests(unittest.TestCase):
                 frontmatter = _parse_frontmatter(contents, name, errors)
                 self.assertEqual(errors, [])
                 assert frontmatter is not None
-                self.assertNotIn("metadata", frontmatter)
+                self.assertEqual(frontmatter.get("name"), name)
 
     def test_every_command_routes_to_its_skill_and_catalog_description_is_bounded(self) -> None:
         _temporary, artifact = self.build_artifact(ROOT)
@@ -101,10 +90,9 @@ class OpencodeContractTests(unittest.TestCase):
             with self.subTest(command=name):
                 contents = (artifact / "commands" / f"{name}.md").read_text(encoding="utf-8")
                 errors: list[str] = []
-                parsed = _parse_overlay_frontmatter(contents, f"command {name}", errors)
+                scalars = _parse_overlay_frontmatter(contents, f"command {name}", errors)
                 self.assertEqual(errors, [])
-                assert parsed is not None
-                scalars, _mappings, _block = parsed
+                assert scalars is not None
                 self.assertEqual(set(scalars), {"description"})
                 description = scalars["description"]
                 self.assertGreaterEqual(len(description), 1)
@@ -112,57 +100,6 @@ class OpencodeContractTests(unittest.TestCase):
                 self.assertEqual(description, catalog["commands"][name]["description"])
                 for marker in (f"`{name}`", "skill tool", "$ARGUMENTS"):
                     self.assertIn(marker, contents)
-
-    def test_every_agent_matches_pure_renderer_and_canonical_profile(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        self.assertEqual(set(rendered), set(AGENTS))
-        spec = json.loads((PLUGIN_ROOT / "opencode" / "agents.json").read_text(encoding="utf-8"))
-        active = spec["model_profiles"][spec["default_model_profile"]]
-        catalog = json.loads((artifact / "catalog.json").read_text(encoding="utf-8"))
-        for name in AGENTS:
-            with self.subTest(agent=name):
-                profile = {
-                    "developer_instructions": (
-                        PLUGIN_ROOT / "content" / "agents" / f"{name}.md"
-                    ).read_text(encoding="utf-8")
-                }
-                contents = (artifact / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertEqual(contents, rendered[name])
-                errors: list[str] = []
-                parsed = _parse_overlay_frontmatter(contents, f"agent {name}", errors)
-                self.assertEqual(errors, [])
-                assert parsed is not None
-                scalars, mappings, _block = parsed
-                self.assertEqual(scalars.get("mode"), "subagent")
-                self.assertEqual(scalars.get("model"), active["model"])
-                self.assertEqual(scalars.get("reasoningEffort"), active["reasoningEffort"])
-                self.assertGreaterEqual(len(scalars["description"]), 1)
-                self.assertLessEqual(len(scalars["description"]), OPENCODE_DESCRIPTION_MAX_LENGTH)
-                self.assertIn("permission", mappings)
-                self.assertEqual(scalars["description"], catalog["agents"][name]["description"])
-                self.assertIn("task: deny", contents)
-                self.assertIn("question: deny", contents)
-                if name in ("implementer", "designer"):
-                    self.assertIn("edit: allow", contents)
-                    self.assertIn('git push *": deny', contents)
-                else:
-                    self.assertIn("edit: deny", contents)
-                canonical_body = " ".join(str(profile["developer_instructions"]).split())
-                self.assertIn(canonical_body, " ".join(contents.split()))
-
-    def test_provider_switch_renders_every_agent_with_new_model(self) -> None:
-        root = self.copy_repository()
-        spec_path = root / "plugins" / "expskill" / "opencode" / "agents.json"
-        spec = json.loads(spec_path.read_text(encoding="utf-8"))
-        spec["default_model_profile"] = "opencode-free"
-        spec_path.write_text(json.dumps(spec), encoding="utf-8")
-        rendered = render_agents(root)
-        expected = spec["model_profiles"]["opencode-free"]["model"]
-        self.assertEqual(set(rendered), set(AGENTS))
-        for name, contents in rendered.items():
-            with self.subTest(agent=name):
-                self.assertIn(f"model: {expected}", contents.splitlines())
 
     def test_new_skill_without_neutral_policy_is_rejected(self) -> None:
         root = self.copy_repository()
@@ -175,38 +112,15 @@ class OpencodeContractTests(unittest.TestCase):
         with self.assertRaisesRegex(BuildError, "policy inventory diverges"):
             self.build_artifact(root)
 
-    def test_every_model_profile_requests_xhigh_reasoning(self) -> None:
-        spec = json.loads((PLUGIN_ROOT / "opencode" / "agents.json").read_text(encoding="utf-8"))
-        for profile in spec["model_profiles"].values():
-            self.assertEqual(profile["reasoningEffort"], "xhigh")
-
     def test_package_version_matches_codex_base_version(self) -> None:
         package = json.loads((PLUGIN_ROOT / "opencode" / "package.json").read_text(encoding="utf-8"))
         manifest = json.loads((PLUGIN_ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(package["name"], "opencode-expskill")
         self.assertEqual(package["version"], str(manifest["version"]).split("+")[0])
 
-    def test_execution_policy_is_copied_to_artifact(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        canonical = (PLUGIN_ROOT / "content" / "policies" / "execution-policy.json").read_bytes()
-        self.assertEqual((artifact / "assets" / "execution-policy.json").read_bytes(), canonical)
-        plugin = (artifact / "plugins" / "execution-policy.js").read_text(encoding="utf-8")
-        self.assertIn("requestedAgent(output?.args)", plugin)
-        self.assertNotIn("recordRetry", plugin)
-
     def test_validation_does_not_require_checked_in_generated_mirrors(self) -> None:
         self.assertEqual(validate_repository(ROOT), ())
         self.assertFalse((PLUGIN_ROOT / "opencode" / "commands").exists())
-        self.assertFalse((PLUGIN_ROOT / "opencode" / "agents").exists())
-
-    def test_validation_reports_malformed_canonical_closing(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "content" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        del spec["agents"]["review"]["closing"]
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("closing" in error for error in errors), errors)
 
     def test_source_mutation_changes_fresh_artifact_only(self) -> None:
         root = self.copy_repository()

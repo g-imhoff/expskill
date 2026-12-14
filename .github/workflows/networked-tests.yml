@@ -18,9 +18,8 @@ jobs:
           python-version: "3.13"
       - name: Install test dependencies
         run: python3 -m pip install -r requirements-dev.txt
-      # These two suites download the pinned Codex and opencode executables
-      # and run their real CLIs, so they stay off the pull request path. They
-      # run serially because both acquire the same verified executable cache.
+      # This suite downloads the pinned Codex and opencode executables and
+      # runs their real CLIs, so it stays off the pull request path.
       - name: Networked CLI tests
         env:
           EXPSKILL_RUN_NETWORK_TESTS: "1"
@@ -28,4 +27,3 @@ jobs:
         run: >-
           python3 -m pytest -q -n 0
           tests/test_cli_install_integration.py
-          tests/test_codex_agent_discovery.py

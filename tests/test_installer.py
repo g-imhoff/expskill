@@ -14,7 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install.sh"
 REMOTE = "https://github.com/g-imhoff/expskill.git"
 SHA = "a1" * 20
-ROLES = ("designer", "explorer", "implementer", "planner", "review", "spec", "test-engineer")
+SHIPPED = {
+    "designer": "Run one Design session inside its isolated helper-owned worktree.",
+    "explorer": "Gather bounded codebase evidence read-only.",
+    "implementer": "Implement exactly one owned node with task-local red-green-refactor.",
+    "planner": "Own one Plan session and its private Plan Graph, keeping tracked source read-only.",
+    "review": "Independently review one immutable implementation candidate.",
+    "spec": "Independently judge one immutable candidate against its accepted specification.",
+    "test-engineer": "Define shared acceptance tests and regression targets for a development change.",
+}
 FAKE = r'''
 import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -57,7 +65,6 @@ elif name == "codex":
         state["codex-marketplace"] = args[-1]
     elif step == "plugin":
         state["codex-installed"] = True
-        print(os.environ.get("CODEX_RESULT", json.dumps({"installedPath": os.environ["PACKAGE"]})))
 elif name == "opencode":
     if step == "inspect-opencode":
         listing = ("ID VERSION SOURCE\nexpskill 0.1.0 " + state["opencode-target"]
@@ -123,15 +130,11 @@ class InstallerTests(unittest.TestCase):
         self.bin.mkdir()
         self.home = self.root / "home"
         self.home.mkdir()
-        self.package = self.root / "installed plugin"
-        (self.package / "agents").mkdir(parents=True)
-        for role in ROLES:
-            (self.package / "agents" / f"{role}.toml").write_text(f"# {role}\n")
         self.log = self.root / "calls.jsonl"
         self.env = {**os.environ, "HOME": str(self.home), "PATH": str(self.bin),
-                    "CALL_LOG": str(self.log), "PACKAGE": str(self.package),
+                    "CALL_LOG": str(self.log),
                     "DIST_SHA": SHA, "INSTALLER_SOURCE": str(INSTALLER)}
-        for key in ("CODEX_HOME", "FAIL_STEP", "FAIL_COMMAND", "GIT_RESULT", "CODEX_RESULT",
+        for key in ("CODEX_HOME", "FAIL_STEP", "FAIL_COMMAND", "GIT_RESULT",
                     "CODEX_MARKETPLACES", "OPENCODE_PLUGINS", "BASH_ENV"):
             self.env.pop(key, None)
 
@@ -149,6 +152,11 @@ class InstallerTests(unittest.TestCase):
         self.commands("git", "claude")
         if not (self.bin / "python3").exists():
             (self.bin / "python3").symlink_to(sys.executable)
+
+    def write_shipped_profile(self, agents, role):
+        profile = agents / f"{role}.toml"
+        profile.write_text(f'name = "{role}"\ndescription = "{SHIPPED[role]}"\nmodel = "any"\n')
+        return profile
 
     def run_installer(self, selection, **env):
         return subprocess.run(["/bin/bash", str(INSTALLER)], input=selection, text=True,
@@ -290,13 +298,12 @@ class InstallerTests(unittest.TestCase):
             ["hermes", "plugins", "install", REMOTE, "--ref", SHA, "--force"],
         ])
 
-    def test_multiple_names_and_commas_preserve_codex_profiles(self):
+    def test_multiple_names_and_commas_select_each_host(self):
         self.codex_commands()
         self.commands("hermes")
         result = self.run_installer("CoDeX, Hermes\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([call[0] for call in self.calls()], ["git", "codex", "codex", "codex", "git", "hermes"])
-        self.assertEqual(len(list((self.home / ".codex" / "agents").glob("*.toml"))), 7)
 
     def test_all_hosts_installs_each_provider_once(self):
         self.codex_commands()
@@ -348,79 +355,73 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual([call[0] for call in self.calls()], ["opencode", "opencode", "opencode", "git", "hermes"])
         self.assertFalse((self.home / ".codex").exists())
 
-    def test_codex_installs_profiles_in_custom_home_and_preserves_existing(self):
+    def test_codex_fresh_install_creates_no_agents_directory(self):
         self.codex_commands()
-        custom_home = self.root / "custom codex"
-        agents = custom_home / "agents"
-        agents.mkdir(parents=True)
-        edited = agents / "designer.toml"
-        edited.write_text("local customization\n")
-        external = self.root / "external.toml"
-        external.write_text("external untouched\n")
-        linked = agents / "explorer.toml"
-        linked.symlink_to(external)
-        dangling = agents / "review.toml"
-        dangling.symlink_to(self.root / "missing.toml")
-        (agents / "unrelated.toml").write_text("unrelated\n")
-        result = self.run_installer("Codex\n", CODEX_HOME=str(custom_home))
+        result = self.run_installer("Codex\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
             ["git", "ls-remote", REMOTE, "refs/heads/codex-dist"],
             ["codex", "plugin", "marketplace", "list", "--json"],
             ["codex", "plugin", "marketplace", "add", REMOTE, "--ref", SHA],
-            ["codex", "plugin", "add", "expskill@expskill", "--json"],
+            ["codex", "plugin", "add", "expskill@expskill"],
         ])
-        for role in ROLES:
-            destination = agents / f"{role}.toml"
-            self.assertFalse(destination.is_symlink())
-            self.assertEqual(destination.read_text(), f"# {role}\n")
-        backups = list((custom_home / "agent-backups").glob("expskill-backup-*"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual((backups[0] / edited.name).read_text(), "local customization\n")
-        self.assertTrue((backups[0] / linked.name).is_symlink())
-        self.assertTrue((backups[0] / dangling.name).is_symlink())
-        self.assertEqual(external.read_text(), "external untouched\n")
-        self.assertEqual((agents / "unrelated.toml").read_text(), "unrelated\n")
-        self.assertEqual(len(list(agents.rglob("*.toml"))), 8)
         self.assertFalse((self.home / ".codex").exists())
         self.assertIn("/hooks", result.stdout)
         self.assertIn("new Codex session", result.stdout)
 
-    def test_codex_removes_retired_expskill_profiles_into_backup(self):
+    def test_codex_retires_shipped_profiles_into_backup(self):
         self.codex_commands()
-        custom_home = self.root / "custom codex legacy"
+        custom_home = self.root / "custom codex"
         agents = custom_home / "agents"
         agents.mkdir(parents=True)
-        stales = ("expskill-critical-reviewer.toml", "expskill-implementer-high.toml", "expskill-reviewer.toml", "expskill-verifier.toml", "expskill-verifier-low.toml", "expskill-designer.toml", "expskill-explorer.toml", "expskill-implementer.toml", "expskill-planner.toml", "expskill-review.toml", "expskill-spec.toml", "expskill-test-engineer.toml")
-        for stale in stales:
-            (agents / stale).write_text("stale\n")
+        contents = {f"{role}.toml": self.write_shipped_profile(agents, role).read_text() for role in SHIPPED}
+        (agents / "unrelated.toml").write_text("unrelated\n")
         result = self.run_installer("Codex\n", CODEX_HOME=str(custom_home))
         self.assertEqual(result.returncode, 0, result.stderr)
-        for stale in stales:
-            self.assertFalse((agents / stale).exists(), stale)
-        backups = list((custom_home / "agent-backups").glob("expskill-backup-*"))
-        self.assertTrue(backups, "retired profiles must be backed up")
-        moved = [p.name for b in backups for p in b.iterdir()]
-        for stale in stales:
-            self.assertIn(stale, moved, stale)
+        self.assertEqual([path.name for path in agents.iterdir()], ["unrelated.toml"])
+        backups = list((custom_home / "agent-backups").iterdir())
+        self.assertEqual(len(backups), 1)
+        self.assertEqual({path.name: path.read_text() for path in backups[0].iterdir()}, contents)
+        self.assertIn(str(backups[0]), result.stdout)
+        self.assertFalse((self.home / ".codex").exists())
 
-    def test_codex_default_home_and_identical_profiles_need_no_backup(self):
+    def test_codex_keeps_user_profiles_that_share_a_shipped_name(self):
         self.codex_commands()
-        for _ in range(2):
-            result = self.run_installer("1\n")
-            self.assertEqual(result.returncode, 0, result.stderr)
         agents = self.home / ".codex" / "agents"
-        self.assertEqual(len(list(agents.glob("*.toml"))), 7)
+        agents.mkdir(parents=True)
+        own = agents / "review.toml"
+        own.write_text('name = "review"\ndescription = "My own reviewer."\n')
+        extended = agents / "spec.toml"
+        extended.write_text(f'description = "{SHIPPED["spec"]} Also mine."\n')
+        external = self.write_shipped_profile(self.root, "explorer")
+        linked = agents / "explorer.toml"
+        linked.symlink_to(external)
+        (agents / "planner.toml").mkdir()
+        before = own.read_text(), extended.read_text()
+        result = self.run_installer("1\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((own.read_text(), extended.read_text()), before)
+        self.assertTrue(linked.is_symlink())
+        self.assertTrue((agents / "planner.toml").is_dir())
         self.assertFalse((agents.parent / "agent-backups").exists())
 
-    def test_rerun_updates_all_hosts_to_new_release_and_backs_up_edited_profiles(self):
+    def test_codex_retires_prefixed_profiles_into_backup(self):
+        self.codex_commands()
+        agents = self.home / ".codex" / "agents"
+        agents.mkdir(parents=True)
+        stales = {"expskill-critical-reviewer.toml", "expskill-implementer-high.toml", "expskill-reviewer.toml", "expskill-verifier.toml", "expskill-verifier-low.toml", "expskill-designer.toml", "expskill-explorer.toml", "expskill-implementer.toml", "expskill-planner.toml", "expskill-review.toml", "expskill-spec.toml", "expskill-test-engineer.toml"}
+        for stale in stales:
+            (agents / stale).write_text("stale\n")
+        result = self.run_installer("Codex\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(agents.iterdir()), [])
+        self.assertEqual({path.name for path in (agents.parent / "agent-backups").glob("*/*")}, stales)
+
+    def test_rerun_updates_all_hosts_to_new_release(self):
         self.codex_commands()
         self.commands("opencode", "hermes", "claude", "agy")
         first = self.run_installer("all\n")
         self.assertEqual(first.returncode, 0, first.stderr)
-        agents = self.home / ".codex" / "agents"
-        (agents / "designer.toml").write_text("local customization\n")
-        (self.package / "agents" / "designer.toml").write_text("new release\n")
         self.log.unlink()
         next_sha = "b2" * 20
         updated = self.run_installer("all\n", DIST_SHA=next_sha)
@@ -430,7 +431,7 @@ class InstallerTests(unittest.TestCase):
             ["codex", "plugin", "marketplace", "list", "--json"],
             ["codex", "plugin", "marketplace", "remove", "expskill"],
             ["codex", "plugin", "marketplace", "add", REMOTE, "--ref", next_sha],
-            ["codex", "plugin", "add", "expskill@expskill", "--json"],
+            ["codex", "plugin", "add", "expskill@expskill"],
             ["opencode", "plugin", "list"],
             ["opencode", "plugin", "update", "opencode-expskill"],
             ["opencode", "reload"],
@@ -452,11 +453,6 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.state()["claude-updated"], "expskill@expskill")
         self.assertEqual(self.state()["agy-target"], REMOTE[:-4] + "/tree/antigravity-dist")
         self.assertEqual(self.state()["agy-installs"], 2)
-        self.assertEqual((agents / "designer.toml").read_text(), "new release\n")
-        backups = list((agents.parent / "agent-backups").glob("expskill-backup-*"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual((backups[0] / "designer.toml").read_text(), "local customization\n")
-        self.assertEqual(len(list(agents.rglob("*.toml"))), 7)
 
     def test_codex_migrates_legacy_backups_without_losing_contents(self):
         self.codex_commands()
@@ -470,10 +466,6 @@ class InstallerTests(unittest.TestCase):
         external = self.root / "external.toml"
         external.write_text("external untouched\n")
         (legacy / "explorer.toml").symlink_to(external)
-        for role in ROLES:
-            (agents / f"{role}.toml").write_bytes(
-                (self.package / "agents" / f"{role}.toml").read_bytes()
-            )
         unrelated = agents / "other-roles"
         unrelated.mkdir()
         (unrelated / "custom.toml").write_text("custom role\n")
@@ -487,7 +479,6 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue((migrated[0] / "explorer.toml").is_symlink())
         self.assertEqual(external.read_text(), "external untouched\n")
         self.assertEqual((unrelated / "custom.toml").read_text(), "custom role\n")
-        self.assertEqual(len(list(agents.rglob("*.toml"))), 8)
         again = self.run_installer("1\n", CODEX_HOME=str(custom_home))
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(list((custom_home / "agent-backups").glob("*/" + legacy.name)), migrated)
@@ -497,13 +488,12 @@ class InstallerTests(unittest.TestCase):
         custom_home = self.root / "custom codex"
         agents = custom_home / "agents"
         agents.mkdir(parents=True)
-        profile = agents / "designer.toml"
-        profile.write_text("local customization\n")
+        profile = self.write_shipped_profile(agents, "designer")
         external = self.root / "external backups"
         external.mkdir()
         (custom_home / "agent-backups").symlink_to(external)
         self.assert_failed(self.run_installer("1\n", CODEX_HOME=str(custom_home)), "profiles")
-        self.assertEqual(profile.read_text(), "local customization\n")
+        self.assertTrue(profile.is_file())
         self.assertEqual(list(external.iterdir()), [])
 
     def test_multiple_hosts_can_mix_an_update_and_fresh_install(self):
@@ -587,14 +577,14 @@ class InstallerTests(unittest.TestCase):
         first = self.run_installer("1\n")
         self.assertEqual(first.returncode, 0, first.stderr)
         agents = self.home / ".codex" / "agents"
-        edited = agents / "designer.toml"
-        edited.write_text("local customization\n")
+        agents.mkdir(parents=True)
+        shipped = self.write_shipped_profile(agents, "designer")
         self.log.unlink()
         failed = self.run_installer("1 2\n", FAIL_STEP="marketplace")
         self.assert_failed(failed, "refresh")
         self.assertEqual(self.calls()[-1], ["codex", "plugin", "marketplace", "remove", "expskill"])
         self.assertTrue(self.state()["codex-installed"])
-        self.assertEqual(edited.read_text(), "local customization\n")
+        self.assertTrue(shipped.is_file())
         self.log.unlink()
         failed = self.run_installer("1 2\n", FAIL_COMMAND="codex plugin marketplace add " + REMOTE + " --ref " + SHA)
         self.assert_failed(failed, "registration failed")
@@ -604,6 +594,7 @@ class InstallerTests(unittest.TestCase):
         recovered = self.run_installer("1 2\n")
         self.assertEqual(recovered.returncode, 0, recovered.stderr)
         self.assertTrue(self.state()["codex-installed"])
+        self.assertFalse(shipped.exists())
 
     def test_failed_opencode_update_stops_later_hosts_without_removing_plugin(self):
         self.commands("opencode", "git", "hermes")
@@ -657,39 +648,19 @@ class InstallerTests(unittest.TestCase):
                 self.assert_failed(self.run_installer("3\n", GIT_RESULT=value), "hermes-dist")
                 self.assertEqual(len(self.calls()), 1)
 
-    def test_invalid_codex_response_and_incomplete_package_fail(self):
-        self.codex_commands()
-        for response in ("not json", "{}", '{"installedPath": null}', '[]'):
-            with self.subTest(response=response):
-                self.assert_failed(self.run_installer("1\n", CODEX_RESULT=response), "profiles")
-                self.assertFalse((self.home / ".codex").exists())
-        (self.package / "agents" / "spec.toml").unlink()
-        self.assert_failed(self.run_installer("1\n"), "profiles")
-        self.assertFalse((self.home / ".codex").exists())
-
-    def test_destination_directory_is_rejected_without_changing_profiles(self):
-        self.codex_commands()
-        agents = self.home / ".codex" / "agents"
-        (agents / "review.toml").mkdir(parents=True)
-        self.assert_failed(self.run_installer("1\n"), "profiles")
-        self.assertEqual([path.name for path in agents.iterdir()], ["review.toml"])
-
-    def test_symlinked_agents_directory_is_not_written_through(self):
+    def test_symlinked_agents_directory_is_refused(self):
         self.codex_commands()
         external = self.root / "external agents"
         external.mkdir()
+        profile = self.write_shipped_profile(external, "review")
         (self.home / ".codex").mkdir()
         (self.home / ".codex" / "agents").symlink_to(external)
-        self.assert_failed(self.run_installer("1\n"), "profiles")
-        self.assertEqual(list(external.iterdir()), [])
-
-    def test_symlinked_packaged_profile_is_rejected_before_copying(self):
-        self.codex_commands()
-        profile = self.package / "agents" / "review.toml"
-        profile.unlink()
-        profile.symlink_to(self.package / "agents" / "spec.toml")
-        self.assert_failed(self.run_installer("1\n"), "profiles")
-        self.assertFalse((self.home / ".codex").exists())
+        self.assert_failed(self.run_installer("1\n"), "symlink")
+        self.assertEqual(list(external.iterdir()), [profile])
+        kept = profile.rename(external / "mine.toml")
+        result = self.run_installer("1\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(external.iterdir()), [kept])
 
     def test_readme_launcher_downloads_before_executing_and_preserves_stdin(self):
         readme = (ROOT / "README.md").read_text()

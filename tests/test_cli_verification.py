@@ -1100,28 +1100,20 @@ class CliVerificationTests(unittest.TestCase):
         )
         self.assertIn("-n 0", cli_verification.PARALLEL_WORKER_REASON)
 
-    def test_networked_suites_refuse_a_parallel_worker(self) -> None:
-        """Both networked suites skip in a worker and stay runnable outside one."""
+    def test_networked_suite_refuses_a_parallel_worker(self) -> None:
+        """The networked suite skips in a worker and stays runnable outside one."""
 
-        for module_name, class_name in (
-            ("test_cli_install_integration", "CliInstallIntegrationTests"),
-            ("test_codex_agent_discovery", "CodexAgentDiscoveryTests"),
-        ):
-            with self.subTest(suite=module_name):
-                worker = self._load_suite_module(module_name, worker="gw0")
-                skipped = getattr(worker, class_name)
-                self.assertTrue(getattr(skipped, "__unittest_skip__", False))
-                self.assertIn("-n 0", getattr(skipped, "__unittest_skip_why__", ""))
-                serial = self._load_suite_module(module_name, worker=None)
-                self.assertFalse(
-                    getattr(getattr(serial, class_name), "__unittest_skip__", False)
-                )
+        skipped = self._load_networked_suite(worker="gw0").CliInstallIntegrationTests
+        self.assertTrue(getattr(skipped, "__unittest_skip__", False))
+        self.assertIn("-n 0", getattr(skipped, "__unittest_skip_why__", ""))
+        serial = self._load_networked_suite(worker=None).CliInstallIntegrationTests
+        self.assertFalse(getattr(serial, "__unittest_skip__", False))
 
-    def _load_suite_module(self, module_name: str, worker: str | None) -> ModuleType:
-        """Load one networked suite module with or without the worker variable."""
+    def _load_networked_suite(self, worker: str | None) -> ModuleType:
+        """Load the networked suite module with or without the worker variable."""
 
-        path = Path(__file__).with_name(f"{module_name}.py")
-        spec = importlib.util.spec_from_file_location(f"_worker_probe_{module_name}", path)
+        path = Path(__file__).with_name("test_cli_install_integration.py")
+        spec = importlib.util.spec_from_file_location("_worker_probe_cli_install", path)
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         environment = {cli_verification.NETWORK_TEST_ENV: "1"}

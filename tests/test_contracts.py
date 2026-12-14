@@ -2,82 +2,18 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 import shutil
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from scripts.build_codex_marketplace import build_codex_marketplace
-from scripts import validate as validate_module
-from scripts.render_antigravity import render_agents as render_antigravity_agents
-from scripts.render_claude import render_agents as render_claude_agents
 from scripts.validate import validate_repository
-from scripts.render_codex import render_agents
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
-ROUTER_ROOT = PLUGIN_ROOT / "content" / "skills" / "use-expskill"
-SKILL_BUILDER_ROOT = PLUGIN_ROOT / "content" / "skills" / "skill-builder"
-DEEP_RESEARCH_ROOT = PLUGIN_ROOT / "content" / "skills" / "deep-research"
-PHASE_ROOTS = {
-    name: PLUGIN_ROOT / "content" / "skills" / name
-    for name in (
-        "brainstorm",
-        "design",
-        "grill-me",
-        "setup-design",
-        "setup-test",
-        "plan",
-        "implement",
-        "correct",
-        "review",
-        "test",
-        "unslop",
-        "autonomous-run",
-        "roast",
-        "roast-loop",
-    )
-}
-PUBLIC_SKILL_ROOTS = {
-    "use-expskill": ROUTER_ROOT,
-    **PHASE_ROOTS,
-    "skill-builder": SKILL_BUILDER_ROOT,
-    "deep-research": DEEP_RESEARCH_ROOT,
-}
-EXPECTED_AGENTS = {
-    "explorer": ("gpt-6-luna", "max", "read-only"),
-    "test-engineer": ("gpt-6-luna", "max", "read-only"),
-    "planner": ("gpt-6-luna", "max", "workspace-write"),
-    "designer": ("gpt-6-luna", "max", "workspace-write"),
-    "implementer": ("gpt-6-luna", "max", "workspace-write"),
-    "review": ("gpt-6.1-sol", "xhigh", "read-only"),
-    "spec": ("gpt-6.1-sol", "xhigh", "read-only"),
-}
-EXPECTED_SKILLS = {
-    "use-expskill",
-    "brainstorm",
-    "design",
-    "grill-me",
-    "setup-design",
-    "setup-test",
-    "plan",
-    "implement",
-    "correct",
-    "review",
-    "test",
-    "skill-builder",
-    "unslop",
-    "autonomous-run",
-    "roast",
-    "roast-loop",
-    "deep-research",
-}
-REMOVED_PUBLIC_SKILL = "accept" + "ance"
-REMOVED_PUBLIC_TOKEN = "$" + REMOVED_PUBLIC_SKILL
+EXPECTED_SKILLS = {"autonomous-run", "grill-me", "roast", "roast-loop", "unslop"}
 PLUGIN_INTERFACE_FIELDS = {
     "displayName",
     "shortDescription",
@@ -88,10 +24,6 @@ PLUGIN_INTERFACE_FIELDS = {
     "defaultPrompt",
 }
 PUBLIC_SKILL_TOKENS = {f"${name}" for name in EXPECTED_SKILLS}
-PUBLIC_METADATA_JARGON = re.compile(
-    r"\b(?:quick|full|models?|caps?|scaffold|private[- ]marketplace|local plugin)\b",
-    re.IGNORECASE,
-)
 
 
 def _parse_yaml_scalar(raw_value: str) -> object:
@@ -154,15 +86,6 @@ class ContractTests(unittest.TestCase):
                 )
             )
 
-    def load_skill_frontmatter(self, skill_root: Path) -> dict[str, object]:
-        try:
-            lines = (skill_root / "SKILL.md").read_text(encoding="utf-8").splitlines()
-        except OSError as error:
-            self.fail(f"missing readable skill entrypoint: {skill_root / 'SKILL.md'} ({error})")
-        self.assertEqual(lines[0], "---")
-        end = lines.index("---", 1)
-        return _parse_yaml_mapping("\n".join(lines[1:end]))
-
     def test_repository_contract_is_valid(self) -> None:
         self.assertEqual(validate_repository(ROOT), ())
 
@@ -203,73 +126,13 @@ class ContractTests(unittest.TestCase):
 
     def test_missing_required_skill_is_rejected(self) -> None:
         root = self.copy_repository()
-        missing = root / "plugins" / "expskill" / "content" / "skills" / "brainstorm"
+        missing = root / "plugins" / "expskill" / "content" / "skills" / "grill-me"
         self.assertTrue(missing.is_dir(), missing)
         if not missing.is_dir():
             return
         shutil.rmtree(missing)
         errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("brainstorm" in error and "missing" in error for error in errors))
-
-    def test_missing_skill_builder_is_rejected(self) -> None:
-        """Regression: the public creator must remain in the installable roster."""
-
-        root = self.copy_repository()
-        missing = root / "plugins" / "expskill" / "content" / "skills" / "skill-builder"
-        shutil.rmtree(missing)
-        errors = validate_repository(root, include_opencode=False)
-        self.assertIn("required skill 'skill-builder' is missing", errors)
-
-    def test_skill_builder_references_are_required_nonempty_utf8_regular_files(self) -> None:
-        """Regression: missing, unreadable, or substituted references make the builder unusable."""
-
-        references = (
-            "references/artifact-contracts.md",
-            "references/evaluation-rubric.md",
-            "references/create.md",
-            "references/improve.md",
-            "references/modify.md",
-            "references/evaluate.md",
-            "references/shared-stages.md",
-        )
-        mutations = ("missing", "empty", "directory", "symlink", "invalid-utf8")
-        for relative in references:
-            for mutation in mutations:
-                with self.subTest(reference=relative, mutation=mutation):
-                    root = self.copy_repository()
-                    reference = (
-                        root
-                        / "plugins"
-                        / "expskill"
-                        / "content"
-                        / "skills"
-                        / "skill-builder"
-                        / relative
-                    )
-                    if mutation == "missing":
-                        reference.unlink()
-                    elif mutation == "empty":
-                        reference.write_bytes(b"")
-                    elif mutation == "directory":
-                        reference.unlink()
-                        reference.mkdir()
-                    elif mutation == "symlink":
-                        outside = root / f"outside-{reference.name}"
-                        outside.write_text("outside\n", encoding="utf-8")
-                        reference.unlink()
-                        reference.symlink_to(outside)
-                    else:
-                        reference.write_bytes(b"\xff\xfe")
-                    errors = tuple(error.lower() for error in validate_repository(root, include_opencode=False))
-                    self.assertTrue(
-                        any(
-                            "skill 'skill-builder' required reference" in error
-                            and relative in error
-                            and (mutation != "invalid-utf8" or "utf-8 text" in error)
-                            for error in errors
-                        ),
-                        f"{relative} mutation {mutation} escaped its required-file check: {errors}",
-                    )
+        self.assertTrue(any("grill-me" in error and "missing" in error for error in errors))
 
     def test_unexpected_skill_is_rejected(self) -> None:
         root = self.copy_repository()
@@ -284,215 +147,24 @@ class ContractTests(unittest.TestCase):
 
     def test_required_skill_file_is_rejected(self) -> None:
         root = self.copy_repository()
-        skill_path = root / "plugins" / "expskill" / "content" / "skills" / "brainstorm"
+        skill_path = root / "plugins" / "expskill" / "content" / "skills" / "grill-me"
         self.assertTrue(skill_path.is_dir(), skill_path)
         if not skill_path.is_dir():
             return
         shutil.rmtree(skill_path)
         skill_path.write_text("not a directory\n", encoding="utf-8")
         errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("brainstorm" in error and "directory" in error for error in errors))
+        self.assertTrue(any("grill-me" in error and "directory" in error for error in errors))
 
     def test_required_skill_without_skill_markdown_is_rejected(self) -> None:
         root = self.copy_repository()
-        skill_path = root / "plugins" / "expskill" / "content" / "skills" / "brainstorm"
+        skill_path = root / "plugins" / "expskill" / "content" / "skills" / "grill-me"
         self.assertTrue(skill_path.is_dir(), skill_path)
         if not skill_path.is_dir():
             return
         (skill_path / "SKILL.md").unlink()
         errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("brainstorm" in error and "SKILL.md" in error for error in errors))
-
-    def test_repository_contains_exact_required_skill_roster(self) -> None:
-        skills_root = PLUGIN_ROOT / "content" / "skills"
-        self.assertEqual({path.name for path in skills_root.iterdir()}, EXPECTED_SKILLS)
-
-    def test_removed_acceptance_skill_directory_is_absent(self) -> None:
-        """Regression: the deleted phase must not remain installable as a public skill."""
-
-        self.assertFalse((PLUGIN_ROOT / "content" / "skills" / REMOVED_PUBLIC_SKILL).exists())
-        self.assertNotIn(REMOVED_PUBLIC_SKILL, EXPECTED_SKILLS)
-
-    def test_removed_repository_local_improve_skill_is_absent(self) -> None:
-        """Regression: the superseded private copy must not shadow the public builder."""
-
-        self.assertFalse((ROOT / ".agents" / "skills" / "improve-skill").exists())
-
-    def test_public_surface_contains_no_removed_phase_route_key_or_token(self) -> None:
-        """Regression: no stale token or key names the removed phase; route wording is barred outside prose."""
-
-        surface_roots = (
-            ROOT / "README.md",
-            ROOT / ".agents" / "skills" / "improve-skill",
-            ROOT / "docs" / "plans",
-            ROOT / "docs" / "specs",
-            ROOT / "plugins" / "expskill",
-            ROOT / "scripts",
-            ROOT / "tests",
-        )
-        files: list[Path] = []
-        for surface_root in surface_roots:
-            files.extend(
-                [surface_root]
-                if surface_root.is_file()
-                else [
-                    path
-                    for path in surface_root.rglob("*")
-                    if path.is_file()
-                    and path.suffix
-                    in {".md", ".py", ".yaml", ".yml", ".json", ".toml", ".csv", ".txt"}
-                ]
-            )
-        identifier_markers = (
-            rf"\bname\s*[:=]\s*{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-            rf"\bselected_phase\s*[:=]\s*{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-            rf"\bnext_skill\s*[:=]\s*{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-        )
-        route_markers = (
-            rf"\b(?:alias|aliases|deprecated|route)\b\s*[:=]?\s*[`$]?{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-            (
-                rf"\btarget\b(?:\s*[:=]\s*[`$]?{re.escape(REMOVED_PUBLIC_SKILL)}\b"
-                rf"|[ \t]+[`$]?{re.escape(REMOVED_PUBLIC_SKILL)}\b"
-                r"(?![ \t]+\w))"
-            ),
-            rf"\b(?:deprecated|alias|aliases)\b.{{0,32}}\b{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-            rf"(?:require|recommend|route|select|invoke)\s+[`$]?{re.escape(REMOVED_PUBLIC_SKILL)}\b",
-            rf"\b{re.escape(REMOVED_PUBLIC_SKILL)}\s+phase\b",
-        )
-        all_markers = identifier_markers + route_markers
-        stale_route_mutations = (
-            f"name: {REMOVED_PUBLIC_SKILL}",
-            f"selected_phase: {REMOVED_PUBLIC_SKILL}",
-            f"next_skill: {REMOVED_PUBLIC_SKILL}",
-            f"target {REMOVED_PUBLIC_SKILL}",
-        )
-        ordinary_noun_phrases = (
-            f"target {REMOVED_PUBLIC_SKILL} check",
-            f"target {REMOVED_PUBLIC_SKILL} criteria",
-            f"target {REMOVED_PUBLIC_SKILL} tests",
-        )
-        for mutation in stale_route_mutations:
-            with self.subTest(stale_route_mutation=mutation):
-                self.assertTrue(
-                    any(re.search(marker, mutation, re.IGNORECASE) for marker in all_markers),
-                    mutation,
-                )
-        for phrase in ordinary_noun_phrases:
-            with self.subTest(ordinary_noun_phrase=phrase):
-                self.assertFalse(
-                    any(re.search(marker, phrase, re.IGNORECASE) for marker in all_markers),
-                    phrase,
-                )
-        protected_skill_root = PLUGIN_ROOT / "content" / "skills"
-        protected_markdown_roots = (
-            PLUGIN_ROOT / "content" / "agents",
-            PLUGIN_ROOT / "content" / "docs",
-        )
-        protected_json_files = (
-            PLUGIN_ROOT / "content" / "agents.json",
-            PLUGIN_ROOT / "antigravity" / "agents.json",
-            PLUGIN_ROOT / "claude" / "agents.json",
-            PLUGIN_ROOT / "hermes" / "agents.json",
-        )
-        protected_json_root = PLUGIN_ROOT / "content" / "policies"
-        prose_json_keys = {
-            "closing",
-            "compaction_reminder",
-            "description",
-            "instructions",
-            "runtime_paragraph",
-            "scope",
-        }
-
-        def without_prose_fields(value: object) -> object:
-            if isinstance(value, dict):
-                return {
-                    key: without_prose_fields(item)
-                    for key, item in value.items()
-                    if key not in prose_json_keys
-                }
-            if isinstance(value, list):
-                return [without_prose_fields(item) for item in value]
-            return value
-
-        def is_protected_prose(path: Path) -> bool:
-            if protected_skill_root in path.parents:
-                return True
-            if path.suffix == ".md" and any(root in path.parents for root in protected_markdown_roots):
-                return True
-            return path in protected_json_files or (
-                path.suffix == ".json" and protected_json_root in path.parents
-            )
-
-        for path in files:
-            if path.name in {"test_design_contract.py", "test_design_state.py", "test_design_acceptance.py"}:
-                continue
-            contents = path.read_text(encoding="utf-8")
-            with self.subTest(path=path):
-                self.assertNotIn(REMOVED_PUBLIC_TOKEN, contents)
-                for marker in identifier_markers:
-                    self.assertIsNone(re.search(marker, contents, re.IGNORECASE), marker)
-                if is_protected_prose(path):
-                    if protected_skill_root in path.parents or path.suffix != ".json":
-                        continue
-                    contents = json.dumps(
-                        without_prose_fields(json.loads(contents)), ensure_ascii=False
-                    )
-                for marker in route_markers:
-                    self.assertIsNone(re.search(marker, contents, re.IGNORECASE), marker)
-
-    def test_generic_acceptance_terminology_remains_valid(self) -> None:
-        """Regression: removing the phase must not ban ordinary acceptance vocabulary."""
-
-        root = self.copy_repository()
-        plan = root / "plugins" / "expskill" / "content" / "skills" / "plan" / "SKILL.md"
-        plan.write_text(
-            plan.read_text(encoding="utf-8")
-            + "\nDocument acceptance criteria and the acceptance test suite here.\n",
-            encoding="utf-8",
-        )
-        self.assertEqual(validate_repository(root, include_opencode=False), ())
-
-    def test_reintroduced_acceptance_skill_is_rejected(self) -> None:
-        """Regression: a stale acceptance directory must fail repository validation."""
-
-        root = self.copy_repository()
-        acceptance = root / "plugins" / "expskill" / "content" / "skills" / REMOVED_PUBLIC_SKILL
-        self.assertFalse(acceptance.exists())
-        acceptance.mkdir()
-        (acceptance / "SKILL.md").write_text(
-            "---\nname: "
-            + REMOVED_PUBLIC_SKILL
-            + "\ndescription: Define observable evidence for a change\n---\n\nStale.\n",
-            encoding="utf-8",
-        )
-        agents = acceptance / "agents"
-        agents.mkdir()
-        (agents / "openai.yaml").write_text(
-            "interface:\n"
-            "  display_name: \"Acceptance\"\n"
-            "  short_description: \"Define tests and acceptance evidence\"\n"
-            f"  default_prompt: \"Use {REMOVED_PUBLIC_TOKEN} to define evidence.\"\n"
-            "policy:\n"
-            "  allow_implicit_invocation: false\n",
-            encoding="utf-8",
-        )
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(
-            any(REMOVED_PUBLIC_SKILL in error and "unexpected" in error for error in errors),
-            errors,
-        )
-
-    def test_reintroduced_acceptance_token_is_rejected(self) -> None:
-        """Regression: a stale public token must fail validation independently of a stale directory."""
-
-        root = self.copy_repository()
-        manifest_path = root / "plugins" / "expskill" / ".codex-plugin" / "plugin.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        manifest["interface"]["longDescription"] += f" {REMOVED_PUBLIC_TOKEN}"
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any(REMOVED_PUBLIC_TOKEN in error for error in errors), errors)
+        self.assertTrue(any("grill-me" in error and "SKILL.md" in error for error in errors))
 
     def test_plugin_and_marketplace_identities_are_exact(self) -> None:
         manifest = self.load_manifest(ROOT)
@@ -508,15 +180,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(marketplace["plugins"][0]["category"], "Developer Tools")
 
     def test_plugin_metadata_describes_the_actual_standalone_skill_surface(self) -> None:
-        """Regression: generated scaffold copy hides the plugin's real public workflow."""
-
         manifest = self.load_manifest(ROOT)
         description = manifest.get("description")
         self.assertIsInstance(description, str)
         self.assertLessEqual(len(str(description)), 120)
-        for phrase in ("sixteen", "independent", "skills", "optional", "lifecycle router"):
-            self.assertIn(phrase, str(description).lower())
-        self.assertNotRegex(str(description), PUBLIC_METADATA_JARGON)
         self.assertEqual(manifest.get("author"), {"name": "g-imhoff"})
 
         interface = manifest.get("interface")
@@ -529,33 +196,26 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(interface.get("category"), "Developer Tools")
         self.assertEqual(interface.get("capabilities"), [])
         self.assertLessEqual(len(str(interface.get("shortDescription"))), 80)
-        self.assertIn("skills", str(interface.get("shortDescription")).lower())
-        self.assertIn("routing", str(interface.get("shortDescription")).lower())
-        self.assertNotRegex(str(interface.get("shortDescription")), PUBLIC_METADATA_JARGON)
         long_description = str(interface.get("longDescription"))
         self.assertLessEqual(len(long_description), 320)
         for token in PUBLIC_SKILL_TOKENS:
             self.assertIn(token, long_description)
-        for phrase in ("directly", "next lifecycle step", "implementation review", "specification gates"):
-            self.assertIn(phrase, long_description.lower())
-        self.assertNotRegex(long_description, PUBLIC_METADATA_JARGON)
-        default_prompt = str(interface.get("defaultPrompt"))
-        self.assertLessEqual(len(default_prompt), 160)
-        self.assertIn("$use-expskill", default_prompt)
-        self.assertIn("next lifecycle step", default_prompt.lower())
-        self.assertNotRegex(default_prompt, PUBLIC_METADATA_JARGON)
+        self.assertLessEqual(len(str(interface.get("defaultPrompt"))), 160)
 
         mutations = (
-            ("description", None, "Generic plugin scaffold."),
+            ("description", None, " "),
+            ("description", None, "x" * 121),
             ("author", None, {"name": "Local developer"}),
             ("interface", "displayName", "Other Flow"),
-            ("interface", "shortDescription", "Use ExpSkill."),
-            ("interface", "shortDescription", "Quick model phase routing"),
-            ("interface", "longDescription", "ExpSkill adds a local Codex plugin scaffold."),
+            ("interface", "shortDescription", " "),
+            ("interface", "shortDescription", "x" * 81),
+            ("interface", "longDescription", " "),
+            ("interface", "longDescription", "x" * 321),
             ("interface", "developerName", "Local developer"),
             ("interface", "category", "Other"),
             ("interface", "capabilities", ["undeclared"]),
-            ("interface", "defaultPrompt", "Help me use ExpSkill."),
+            ("interface", "defaultPrompt", " "),
+            ("interface", "defaultPrompt", "x" * 161),
         )
         for section, field, replacement in mutations:
             with self.subTest(section=section, field=field):
@@ -603,7 +263,7 @@ class ContractTests(unittest.TestCase):
                 self.assertTrue(any("interface" in error and field in error for error in errors), errors)
 
         for token in sorted(PUBLIC_SKILL_TOKENS):
-            with self.subTest(missing_phase_token=token):
+            with self.subTest(missing_token=token):
                 root = self.copy_repository()
                 path = root / "plugins" / "expskill" / ".codex-plugin" / "plugin.json"
                 payload = json.loads(path.read_text(encoding="utf-8"))
@@ -662,84 +322,6 @@ class ContractTests(unittest.TestCase):
                     f"README mutation {mutation} escaped its required-file check: {errors}",
                 )
 
-    def test_skill_builder_is_visible_as_an_independent_direct_skill(self) -> None:
-        """Regression: the evidence-gated creator stays public without joining the lifecycle."""
-
-        manifest = self.load_manifest(ROOT)
-        long_description = str(manifest["interface"]["longDescription"])
-        self.assertIn("$skill-builder", long_description)
-        self.assertNotIn("$use-expskill", SKILL_BUILDER_ROOT.joinpath("SKILL.md").read_text(encoding="utf-8"))
-        self.assertNotIn(
-            "$skill-builder",
-            ROUTER_ROOT.joinpath("SKILL.md").read_text(encoding="utf-8"),
-        )
-
-    def test_setup_design_is_a_bounded_independent_setup_skill(self) -> None:
-        """Regression: design-sketch setup stays reusable and independently callable."""
-
-        root = PHASE_ROOTS["setup-design"]
-        files = {
-            path.relative_to(root).as_posix()
-            for path in root.rglob("*")
-            if path.is_file()
-        }
-        self.assertEqual(
-            files,
-            {
-                "SKILL.md",
-                "references/record-format.md",
-            },
-        )
-        adapter = (
-            PLUGIN_ROOT / "codex" / "skill-adapters" / root.name / "agents" / "openai.yaml"
-        )
-        self.assertTrue(adapter.is_file(), adapter)
-        self.assertIn("allow_implicit_invocation: false", adapter.read_text(encoding="utf-8"))
-        skill = root.joinpath("SKILL.md").read_text(encoding="utf-8")
-        record_format = root.joinpath("references/record-format.md").read_text(
-            encoding="utf-8"
-        )
-        router = ROUTER_ROOT.joinpath("SKILL.md").read_text(encoding="utf-8")
-        self.assertIn(".expskill/setup-design.md", skill)
-        self.assertIn("expskill.setup-design.v1", record_format)
-        self.assertIn("$setup-design", router)
-        self.assertNotIn("inspect_setup.py", router)
-        self.assertNotIn("$setup-ui-testing", router)
-        self.assertIn("parallel-plan-design", router)
-
-    def test_setup_test_is_a_bounded_independent_setup_skill(self) -> None:
-        """Regression: test-method setup stays reusable and independently callable."""
-
-        root = PHASE_ROOTS["setup-test"]
-        files = {
-            path.relative_to(root).as_posix()
-            for path in root.rglob("*")
-            if path.is_file()
-        }
-        self.assertEqual(
-            files,
-            {
-                "SKILL.md",
-                "references/record-format.md",
-            },
-        )
-        adapter = (
-            PLUGIN_ROOT / "codex" / "skill-adapters" / root.name / "agents" / "openai.yaml"
-        )
-        self.assertTrue(adapter.is_file(), adapter)
-        self.assertIn("allow_implicit_invocation: false", adapter.read_text(encoding="utf-8"))
-        skill = root.joinpath("SKILL.md").read_text(encoding="utf-8")
-        record_format = root.joinpath("references/record-format.md").read_text(
-            encoding="utf-8"
-        )
-        router = ROUTER_ROOT.joinpath("SKILL.md").read_text(encoding="utf-8")
-        self.assertIn(".expskill/setup-test.md", skill)
-        self.assertIn("expskill.setup-test.v1", record_format)
-        self.assertIn("$setup-test", router)
-        self.assertNotIn("inspect_setup.py", router)
-        self.assertNotIn("$setup-ui-testing", router)
-        self.assertIn("parallel-plan-design", router)
-
     def test_codex_cachebuster_versions_are_valid(self) -> None:
         for version in ("0.1.14", "0.1.14+codex.cache-1", "0.1.14+codex.a.b-2"):
             with self.subTest(version=version):
@@ -769,29 +351,6 @@ class ContractTests(unittest.TestCase):
                 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
                 errors = validate_repository(root, include_opencode=False)
                 self.assertTrue(any("version" in error for error in errors))
-
-    def test_agent_profiles_match_exact_roster_and_required_fields(self) -> None:
-        observed: dict[str, tuple[str, str, str]] = {}
-        for relative, contents in sorted(render_agents(ROOT).items()):
-            path = Path(relative)
-            profile = tomllib.loads(contents)
-            for field in (
-                "name",
-                "description",
-                "model",
-                "model_reasoning_effort",
-                "sandbox_mode",
-                "developer_instructions",
-            ):
-                self.assertIn(field, profile, path.name)
-                self.assertIsInstance(profile[field], str, path.name)
-                self.assertTrue(profile[field].strip(), path.name)
-            observed[profile["name"]] = (
-                profile["model"],
-                profile["model_reasoning_effort"],
-                profile["sandbox_mode"],
-            )
-        self.assertEqual(observed, EXPECTED_AGENTS)
 
     def test_manifest_has_no_unsupported_runtime_dependencies(self) -> None:
         manifest = self.load_manifest(ROOT)
@@ -889,19 +448,6 @@ class ContractTests(unittest.TestCase):
         errors = validate_repository(root, include_opencode=False)
         self.assertTrue(any("upstream" in error.lower() and "digest" in error.lower() for error in errors), errors)
 
-    def test_missing_profile_is_rejected(self) -> None:
-        root = self.copy_repository()
-        (root / "plugins" / "expskill" / "content" / "agents" / "review.md").unlink()
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("review" in error and "missing" in error for error in errors))
-
-    def test_unexpected_profile_is_rejected(self) -> None:
-        root = self.copy_repository()
-        path = root / "plugins" / "expskill" / "content" / "agents" / "expskill-surprise.md"
-        path.write_text("Unexpected profile.\n", encoding="utf-8")
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("expskill-surprise" in error and "unexpected" in error for error in errors))
-
     def test_duplicate_skill_name_is_rejected(self) -> None:
         root = self.copy_repository()
         skills_root = root / "plugins" / "expskill" / "content" / "skills"
@@ -914,24 +460,6 @@ class ContractTests(unittest.TestCase):
         errors = validate_repository(root, include_opencode=False)
         self.assertTrue(any("duplicate-skill" in error and "duplicate" in error for error in errors))
 
-    def test_wrong_explorer_model_is_rejected(self) -> None:
-        root = self.copy_repository()
-        path = root / "plugins" / "expskill" / "codex" / "agents.json"
-        metadata = json.loads(path.read_text(encoding="utf-8"))
-        metadata["agents"]["explorer"]["model"] = "gpt-6-not-allowed"
-        path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("explorer" in error.lower() and "model" in error.lower() for error in errors))
-
-    def test_reviewer_must_be_read_only(self) -> None:
-        root = self.copy_repository()
-        path = root / "plugins" / "expskill" / "codex" / "agents.json"
-        metadata = json.loads(path.read_text(encoding="utf-8"))
-        metadata["agents"]["review"]["sandbox_mode"] = "workspace-write"
-        path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-        errors = validate_repository(root, include_opencode=False)
-        self.assertTrue(any("review" in error and "read-only" in error for error in errors))
-
     def test_invalid_manifest_path_is_rejected(self) -> None:
         root = self.copy_repository()
         manifest_path = root / "plugins" / "expskill" / ".codex-plugin" / "plugin.json"
@@ -943,167 +471,25 @@ class ContractTests(unittest.TestCase):
 
     def test_placeholder_text_is_rejected(self) -> None:
         root = self.copy_repository()
-        path = root / "plugins" / "expskill" / "content" / "agents" / "spec.md"
+        path = root / "plugins" / "expskill" / "content" / "skills" / "roast" / "SKILL.md"
         path.write_text(path.read_text(encoding="utf-8") + "\n# [TODO: remove this]\n", encoding="utf-8")
         errors = validate_repository(root, include_opencode=False)
         self.assertTrue(any("placeholder" in error.lower() or "todo" in error.lower() for error in errors))
 
-    def test_empty_agent_body_is_rejected(self) -> None:
-        root = self.copy_repository()
-        path = root / "plugins" / "expskill" / "content" / "agents" / "spec.md"
-        path.write_text("\n \n", encoding="utf-8")
-        errors = validate_repository(root, include_opencode=False)
-        self.assertIn("agent body 'spec' is empty", errors)
-
-    def test_claude_renderer_dropping_canonical_agent_fields_is_rejected(self) -> None:
-        canonical = json.loads(
-            (PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8")
-        )["agents"]
-        rendered = render_claude_agents(ROOT)
-        mutations = (
-            (
-                "description",
-                lambda text, entry: text.replace(
-                    json.dumps(entry["description"].strip(), ensure_ascii=False), '""'
-                ),
-            ),
-            (
-                "closing",
-                lambda text, entry: text.replace(entry["closing"].strip(), ""),
-            ),
-        )
-        for field, drop in mutations:
-            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
-                artifact = Path(temporary) / "artifact"
-                agents_root = artifact / "plugins" / "expskill" / "agents"
-                agents_root.mkdir(parents=True)
-                dropped = {
-                    name: drop(text, canonical[name]) for name, text in rendered.items()
-                }
-                for name, text in dropped.items():
-                    (agents_root / f"{name}.md").write_text(text, encoding="utf-8")
-                errors: list[str] = []
-                with mock.patch.object(
-                    validate_module, "render_claude_agents", return_value=dropped
-                ):
-                    validate_module._validate_claude_agents(ROOT, artifact, errors)
-                self.assertTrue(
-                    any(f"is missing its canonical {field}" in error for error in errors),
-                    errors,
-                )
-
-    def test_claude_agent_description_with_double_quotes_is_not_reported_missing(self) -> None:
-        root = self.copy_repository()
-        agents_path = root / "plugins" / "expskill" / "content" / "agents.json"
-        payload = json.loads(agents_path.read_text(encoding="utf-8"))
-        payload["agents"]["spec"]["description"] = 'Reviews "quoted" spec evidence.'
-        agents_path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        rendered = render_claude_agents(root)
-        with tempfile.TemporaryDirectory() as temporary:
-            artifact = Path(temporary) / "artifact"
-            agents_root = artifact / "plugins" / "expskill" / "agents"
-            agents_root.mkdir(parents=True)
-            for name, text in rendered.items():
-                (agents_root / f"{name}.md").write_text(text, encoding="utf-8")
-            errors: list[str] = []
-            validate_module._validate_claude_agents(root, artifact, errors)
-        self.assertFalse(
-            any("missing its canonical description" in error for error in errors),
-            errors,
-        )
-
-    def test_antigravity_renderer_dropping_canonical_agent_fields_is_rejected(self) -> None:
-        canonical = json.loads(
-            (PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8")
-        )["agents"]
-        rendered = render_antigravity_agents(ROOT)
-        mutations = (
-            (
-                "description",
-                lambda text, entry: text.replace(
-                    json.dumps(entry["description"].strip(), ensure_ascii=False), '""'
-                ),
-            ),
-            (
-                "closing",
-                lambda text, entry: text.replace(entry["closing"].strip(), ""),
-            ),
-        )
-        for field, drop in mutations:
-            with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
-                artifact = Path(temporary) / "artifact"
-                agents_root = artifact / "agents"
-                agents_root.mkdir(parents=True)
-                dropped = {
-                    name: drop(text, canonical[name]) for name, text in rendered.items()
-                }
-                for name, text in dropped.items():
-                    (agents_root / f"{name}.md").write_text(text, encoding="utf-8")
-                errors: list[str] = []
-                with mock.patch.object(
-                    validate_module, "render_antigravity_agents", return_value=dropped
-                ):
-                    validate_module._validate_antigravity_agents(ROOT, artifact, errors)
-                self.assertTrue(
-                    any(f"is missing its canonical {field}" in error for error in errors),
-                    errors,
-                )
-
-    def test_plan_graph_helper_is_unique_nonempty_and_package_owned(self) -> None:
-        """Regression: graph-backed phases must not load a missing or shadow helper."""
-
-        for mutation in ("missing", "symlink", "empty", "duplicate"):
-            with self.subTest(mutation=mutation):
-                root = self.copy_repository()
-                plugin = root / "plugins" / "expskill"
-                helper = plugin / "content" / "scripts" / "plan_graph.py"
-                if mutation == "missing":
-                    helper.unlink()
-                elif mutation == "symlink":
-                    target = root / "outside-plan-graph.py"
-                    target.write_text("outside\n", encoding="utf-8")
-                    helper.unlink()
-                    helper.symlink_to(target)
-                elif mutation == "empty":
-                    helper.write_bytes(b"")
-                else:
-                    shadow = plugin / "content" / "duplicate" / "plan_graph.py"
-                    shadow.parent.mkdir(parents=True, exist_ok=True)
-                    shadow.write_bytes(helper.read_bytes())
-                errors = validate_repository(root, include_opencode=False)
-                self.assertTrue(
-                    any("plan graph helper" in error.lower() for error in errors),
-                    errors,
-                )
-
     def test_validation_aggregates_independent_errors(self) -> None:
         root = self.copy_repository()
-        adapter = root / "plugins" / "expskill" / "codex" / "agents.json"
-        metadata = json.loads(adapter.read_text(encoding="utf-8"))
-        metadata["agents"]["review"]["sandbox_mode"] = "workspace-write"
-        adapter.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-        (root / "plugins" / "expskill" / "content" / "agents" / "explorer.md").unlink()
+        manifest_path = root / "plugins" / "expskill" / ".codex-plugin" / "plugin.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["interface"]["category"] = "Other"
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        shutil.rmtree(root / "plugins" / "expskill" / "content" / "skills" / "grill-me")
         errors = validate_repository(root, include_opencode=False)
         self.assertGreaterEqual(len(errors), 2)
-        self.assertTrue(any("review" in error for error in errors))
-        self.assertTrue(any("explorer" in error for error in errors))
-
-    def test_public_skill_frontmatter_matches_each_directory(self) -> None:
-        """Regression: a copied or renamed skill is advertised under the wrong name."""
-
-        for name, skill_root in PUBLIC_SKILL_ROOTS.items():
-            with self.subTest(skill=name):
-                frontmatter = self.load_skill_frontmatter(skill_root)
-                self.assertEqual(set(frontmatter), {"name", "description"})
-                self.assertEqual(frontmatter["name"], name)
-                self.assertTrue(str(frontmatter["description"]).strip())
+        self.assertTrue(any("category" in error for error in errors))
+        self.assertTrue(any("grill-me" in error for error in errors))
 
     def test_public_skill_metadata_has_exact_invocation_contract(self) -> None:
-        """Regression: an independent skill becomes ambient or the router cannot be selected."""
-
-        for name, skill_root in PUBLIC_SKILL_ROOTS.items():
+        for name in sorted(EXPECTED_SKILLS):
             with self.subTest(skill=name):
                 metadata_path = (
                     PLUGIN_ROOT
@@ -1125,143 +511,8 @@ class ContractTests(unittest.TestCase):
                     {"display_name", "short_description", "default_prompt"},
                 )
                 self.assertEqual(set(metadata["policy"]), {"allow_implicit_invocation"})
-                self.assertIs(metadata["policy"]["allow_implicit_invocation"], name == "use-expskill")
+                self.assertIs(metadata["policy"]["allow_implicit_invocation"], False)
                 self.assertIn(f"${name}", str(metadata["interface"]["default_prompt"]))
-
-    def test_public_skill_entrypoints_are_not_reference_files(self) -> None:
-        """Regression: a short placeholder body claims a skill without defining its boundary."""
-
-        for name, skill_root in PUBLIC_SKILL_ROOTS.items():
-            with self.subTest(skill=name):
-                skill_path = skill_root / "SKILL.md"
-                self.assertTrue(skill_path.is_file(), skill_path)
-                if not skill_path.is_file():
-                    continue
-                body = skill_path.read_text(encoding="utf-8")
-                self.assertGreater(len(body.splitlines()), 4, name)
-                if name not in {
-                    "brainstorm",
-                    "deep-research",
-                    "design",
-                    "setup-design",
-                    "setup-test",
-                    "skill-builder",
-                    "test",
-                }:
-                    self.assertNotIn("references/", body.lower(), name)
-                self.assertNotIn("route-code-change", body, name)
-                self.assertNotIn("quick-code-change", body, name)
-                self.assertNotIn("full-code-change", body, name)
-
-    def test_plan_skill_does_not_hand_off_to_the_removed_public_skill(self) -> None:
-        """Regression: plan must not name the removed public skill as its next step."""
-
-        body = (PHASE_ROOTS["plan"] / "SKILL.md").read_text(encoding="utf-8").lower()
-        self.assertNotIn(f"next_skill: {REMOVED_PUBLIC_SKILL}", body)
-
-    def test_implement_body_names_its_worker_agents_and_omits_retired_scripts(self) -> None:
-        """The Implement body names its three worker agents and omits retired tooling."""
-
-        body = (PHASE_ROOTS["implement"] / "SKILL.md").read_text(encoding="utf-8").lower()
-        for agent in ("implementer", "review", "spec"):
-            with self.subTest(agent=agent):
-                self.assertIn(f"`{agent}`", body)
-        self.assertNotIn("implement_state.py", body)
-        self.assertNotIn("command-attestation", body)
-
-    def test_public_review_does_not_reintroduce_other_internal_gate_skills(self) -> None:
-        """Regression: the public audit must not recreate lifecycle gate skills."""
-
-        skills = PLUGIN_ROOT / "content" / "skills"
-        self.assertTrue((skills / "review").is_dir())
-        for name in ("verify", "integrate"):
-            with self.subTest(skill=name):
-                self.assertFalse((skills / name).exists())
-
-    def test_use_expskill_names_phases_and_omits_gate_and_retired_tokens(self) -> None:
-        """use-expskill names each product phase and omits the removed token and gate tokens."""
-
-        body = " ".join(ROUTER_ROOT.joinpath("SKILL.md").read_text(encoding="utf-8").lower().split())
-        for marker in (REMOVED_PUBLIC_TOKEN, "$review", "$verify", "$integrate"):
-            with self.subTest(marker=marker):
-                self.assertNotIn(marker, body)
-        for phase in ("brainstorm", "plan", "design", "implement", "correct"):
-            with self.subTest(phase=phase):
-                self.assertTrue(f"`{phase}`" in body or f"${phase}" in body, phase)
-
-    def test_public_skill_private_policy_vocabulary_is_rejected_on_both_surfaces(self) -> None:
-        """Regression: phase instructions or UI copy leak private routing policy terms."""
-
-        for token in ("quick", "full", "model", "cap", "caps"):
-            with self.subTest(token=token, surface="entrypoint"):
-                root = self.copy_repository()
-                skill_path = (
-                    root
-                    / "plugins"
-                    / "expskill"
-                    / "content"
-                    / "skills"
-                    / "brainstorm"
-                    / "SKILL.md"
-                )
-                skill_path.write_text(
-                    f"{skill_path.read_text(encoding='utf-8')}\nReserved probe: {token}.\n",
-                    encoding="utf-8",
-                )
-                self.assertIn(
-                    "skill 'brainstorm' contains private policy vocabulary",
-                    validate_repository(root, include_opencode=False),
-                )
-
-            with self.subTest(token=token, surface="metadata"):
-                root = self.copy_repository()
-                metadata_path = (
-                    root
-                    / "plugins"
-                    / "expskill"
-                    / "codex"
-                    / "skill-adapters"
-                    / "brainstorm"
-                    / "agents"
-                    / "openai.yaml"
-                )
-                lines = metadata_path.read_text(encoding="utf-8").splitlines()
-                for index, line in enumerate(lines):
-                    if line.strip().startswith("short_description:"):
-                        prefix, separator, raw_value = line.partition(":")
-                        self.assertTrue(separator)
-                        value = ast.literal_eval(raw_value.strip())
-                        lines[index] = f'{prefix}: "{value} {token}"'
-                        break
-                else:
-                    self.fail("brainstorm metadata has no short_description")
-                metadata_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                self.assertIn(
-                    "skill 'brainstorm' interface.short_description contains private policy vocabulary",
-                    validate_repository(root, include_opencode=False),
-                )
-
-    def test_unsupported_read_only_agent_runner_is_removed(self) -> None:
-        self.assertFalse((PLUGIN_ROOT / "content" / "scripts" / "read_only_agent.py").exists())
-        self.assertFalse((ROOT / "tests" / "test_read_only_agent.py").exists())
-
-    def test_shipped_skills_do_not_reference_the_removed_read_only_agent_runner(self) -> None:
-        for relative_path in (
-            "plugins/expskill/content/skills/implement/SKILL.md",
-            "plugins/expskill/content/skills/skill-builder/SKILL.md",
-        ):
-            body = (ROOT / relative_path).read_text(encoding="utf-8")
-            with self.subTest(path=relative_path):
-                self.assertNotIn("read_only_agent.py", body)
-
-    def test_repository_docs_do_not_reference_retired_workflow(self) -> None:
-        references = []
-        retired_name = "super" + "powers"
-        for docs_root in (ROOT / "docs" / "plans", ROOT / "docs" / "specs"):
-            for path in docs_root.glob("*.md"):
-                if retired_name in path.read_text(encoding="utf-8").lower():
-                    references.append(path.relative_to(ROOT))
-        self.assertEqual(references, [])
 
 
 if __name__ == "__main__":

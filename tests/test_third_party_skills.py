@@ -17,26 +17,6 @@ HOOK_SCRIPT = PLUGIN_ROOT / "codex" / "hooks" / "inject_unslop.py"
 LOCK_PATH = PLUGIN_ROOT / "content" / "third-party" / "upstream-lock.json"
 UNSLOP_POLICY_PATH = PLUGIN_ROOT / "content" / "policies" / "unslop-runtime.json"
 
-EXPECTED_PUBLIC_SKILLS = {
-    "autonomous-run",
-    "brainstorm",
-    "deep-research",
-    "design",
-    "grill-me",
-    "implement",
-    "correct",
-    "review",
-    "roast",
-    "roast-loop",
-    "plan",
-    "setup-design",
-    "setup-test",
-    "skill-builder",
-    "test",
-    "unslop",
-    "use-expskill",
-}
-
 EXPECTED_UPSTREAM = {
     "pstack-unslop": {
         "repository": "https://github.com/cursor/plugins",
@@ -72,51 +52,7 @@ def _unslop_policy() -> dict[str, str]:
     return json.loads(UNSLOP_POLICY_PATH.read_text(encoding="utf-8"))
 
 
-def _frontmatter(path: Path) -> dict[str, str]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    if not lines or lines[0] != "---":
-        raise AssertionError(f"missing frontmatter: {path}")
-    end = lines.index("---", 1)
-    result: dict[str, str] = {}
-    for line in lines[1:end]:
-        key, separator, value = line.partition(":")
-        if not separator:
-            raise AssertionError(f"invalid frontmatter line: {line!r}")
-        result[key.strip()] = value.strip().strip('"')
-    return result
-
-
 class ThirdPartySkillContractTests(unittest.TestCase):
-    def test_public_roster_exposes_direct_unslop_and_one_grill_skill(self) -> None:
-        observed = {path.name for path in SKILLS_ROOT.iterdir() if path.is_dir()}
-        self.assertEqual(observed, EXPECTED_PUBLIC_SKILLS)
-        self.assertFalse((SKILLS_ROOT / "grilling").exists())
-
-    def test_unslop_is_directly_invokable_but_not_implicitly_selected(self) -> None:
-        root = SKILLS_ROOT / "unslop"
-        frontmatter = _frontmatter(root / "SKILL.md")
-        metadata = (PLUGIN_ROOT / "codex" / "skill-adapters" / "unslop" / "agents" / "openai.yaml").read_text(encoding="utf-8")
-
-        self.assertEqual(frontmatter["name"], "unslop")
-        self.assertIn('$unslop', metadata)
-        self.assertIn("allow_implicit_invocation: false", metadata)
-
-    def test_unslop_scope_and_process_headings_appear_exactly_once_in_order(self) -> None:
-        text = "\n" + (SKILLS_ROOT / "unslop" / "SKILL.md").read_text(encoding="utf-8")
-        headings = ("\n## Scope\n\n", "\n## Process\n\n")
-        for heading in headings:
-            self.assertEqual(text.count(heading), 1, heading)
-        self.assertLess(text.index(headings[0]), text.index(headings[1]))
-
-    def test_grill_me_is_directly_invokable_but_not_implicitly_selected(self) -> None:
-        root = SKILLS_ROOT / "grill-me"
-        frontmatter = _frontmatter(root / "SKILL.md")
-        metadata = (PLUGIN_ROOT / "codex" / "skill-adapters" / "grill-me" / "agents" / "openai.yaml").read_text(encoding="utf-8")
-
-        self.assertEqual(frontmatter["name"], "grill-me")
-        self.assertIn('$grill-me', metadata)
-        self.assertIn("allow_implicit_invocation: false", metadata)
-
     def test_plugin_uses_only_a_root_session_start_hook_for_unslop(self) -> None:
         payload = json.loads(HOOKS_PATH.read_text(encoding="utf-8"))
         self.assertEqual(set(payload), {"description", "hooks"})
@@ -240,10 +176,6 @@ class ThirdPartySkillContractTests(unittest.TestCase):
                     if character in contents:
                         violations.append(f"{path.relative_to(ROOT)}: {label}")
         self.assertEqual(violations, [])
-
-    def test_use_expskill_names_the_grill_me_skill(self) -> None:
-        body = (SKILLS_ROOT / "use-expskill" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("$grill-me", body)
 
 
 if __name__ == "__main__":

@@ -1,53 +1,11 @@
 # opencode-expskill
 
-ExpSkill's OpenCode npm package contains the lifecycle skills, seven agent
-profiles, command wrappers, execution policy, and plugins needed by an
-OpenCode installation.
+ExpSkill's OpenCode npm package contains the skills, command wrappers, and
+hooks needed by an OpenCode installation.
 
-## Universal source
+## Install
 
-`plugins/expskill` is the universal source tree. Its `content/skills`,
-`content/scripts`, `content/policies`, and third-party notices are shared by
-every supported surface. `plugins/expskill/opencode` contains only native
-OpenCode package source: `package.json`, `agents.json`, the plugins, and the
-license.
-Generated agents, commands, the runtime catalog, and copied package assets are
-not maintained by hand in the source tree.
-
-`opencode/agents.json` is the OpenCode technical overlay. It supplies model
-profiles and permission maps. Shared descriptions, runtime text, and closings
-live in `content/agents.json`. The seven instruction bodies live in
-`content/agents/*.md`.
-
-## Pure rendering and explicit build
-
-The renderer in `scripts/render_opencode.py` is pure: it reads the universal
-source and returns deterministic agent Markdown, command Markdown, and the
-OpenCode runtime catalog without writing files. The catalog uses native
-OpenCode fields such as `prompt`, `template`, `description`, `mode`, `model`,
-`reasoningEffort`, `permission`, and optional `temperature`.
-
-The explicit-output builder in `scripts/build_opencode_package.py` creates the
-self-contained native npm artifact. It materializes regular files, rejects
-symlinked inputs and unsafe output targets, and writes sorted SHA-256
-provenance rows for every source that can affect artifact bytes, including the
-renderer and builder scripts.
-
-```bash
-artifact_root="$(mktemp -d)/opencode-expskill"
-python3 scripts/build_opencode_package.py "$artifact_root"
-npm pack --dry-run --json "$artifact_root"
-```
-
-The output directory must be explicit and absent. A successful
-build contains `catalog.json`, `provenance.json`, generated `agents/` and
-`commands/`, copied universal assets, and the native OpenCode source files.
-The output is the directory passed to `npm pack`. The checked-in source
-directory is not the generated artifact.
-
-## OpenCode plugin
-
-Install the published package in an OpenCode project:
+Add the published package to an OpenCode project:
 
 ```json
 {
@@ -60,7 +18,28 @@ Install the published package in an OpenCode project:
 opencode plugin add opencode-expskill
 ```
 
-Publish a locally built artifact, then install it:
+The package root exports the native OpenCode v1 `ExpSkillPlugin`, which
+registers the bundled commands and skills through its config hook and composes
+the authoring and unslop hooks. `UnslopPlugin` is also a named export. All
+plugins resolve their bundled assets relative to the installed package.
+
+## Source
+
+`plugins/expskill` is the universal source tree. Its `content/skills`,
+`content/policies`, and third-party notices are shared by every supported
+surface. `plugins/expskill/opencode` contains only native OpenCode package
+source: `package.json`, `index.js`, the plugins, and the license. Generated
+commands, the runtime catalog, and copied package assets are not maintained by
+hand in the source tree.
+
+## Build
+
+`scripts/render_opencode.py` is pure: it reads the universal source and returns
+the command Markdown and the runtime catalog without writing files.
+`scripts/build_opencode_package.py` creates the self-contained npm artifact. It
+materializes regular files, rejects symlinked inputs and unsafe output targets,
+and writes sorted SHA-256 provenance rows for every source that can affect
+artifact bytes.
 
 ```bash
 artifact_root="$(mktemp -d)/opencode-expskill"
@@ -71,12 +50,9 @@ npm publish "$pack_dir"/opencode-expskill-*.tgz
 rm -rf "$artifact_root" "$pack_dir"
 ```
 
-The package root defaults to the native OpenCode v1 `ExpSkillPlugin`, which
-composes `UnslopPlugin` and `ExecutionPolicyPlugin` and registers the bundled
-commands, agents, and skills through its config hook. The two component hooks
-remain available as named exports. All plugins resolve their bundled assets
-relative to the installed package, so a published artifact does not depend on
-this repository.
+The output directory must be explicit and absent. A successful build contains
+`catalog.json`, `provenance.json`, generated `commands/`, copied universal
+assets, and the native OpenCode source files.
 
 ## License
 

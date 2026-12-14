@@ -34,7 +34,7 @@ CLI_MODE_ENV = "EXPSKILL_CLI_MODE"
 NETWORK_TEST_ENV = "EXPSKILL_RUN_NETWORK_TESTS"
 XDIST_WORKER_ENV = "PYTEST_XDIST_WORKER"
 PARALLEL_WORKER_REASON = (
-    f"run the networked CLI suites with -n 0; {XDIST_WORKER_ENV} is set"
+    f"run the networked CLI suite with -n 0; {XDIST_WORKER_ENV} is set"
 )
 REQUIRED_MODE = "required"
 OPTIONAL_MODE = "optional"
@@ -129,12 +129,12 @@ def _mode(value: str | None, environ: Mapping[str, str]) -> str:
 
 
 def network_tests_enabled(environ: Mapping[str, str] | None = None) -> bool:
-    """Return whether the networked CLI suites are opted in.
+    """Return whether the networked CLI suite is opted in.
 
-    The suites stay skipped unless ``EXPSKILL_RUN_NETWORK_TESTS`` holds one of
+    The suite stays skipped unless ``EXPSKILL_RUN_NETWORK_TESTS`` holds one of
     ``1``, ``true``, ``yes`` or ``on``.  Surrounding whitespace and letter
     case are ignored.  Every other value, including an empty one, keeps the
-    suites skipped.
+    suite skipped.
     """
 
     env = os.environ if environ is None else environ
@@ -144,10 +144,10 @@ def network_tests_enabled(environ: Mapping[str, str] | None = None) -> bool:
 def parallel_worker_detected(environ: Mapping[str, str] | None = None) -> bool:
     """Return whether the current process runs inside a pytest-xdist worker.
 
-    Both networked suites install into the same verified CLI cache and the
-    install renames that directory, so two workers doing it at once can fail.
-    A worker therefore refuses to run the networked suites, and the skip
-    message names the serial command that runs them.
+    Every worker installs into the same verified CLI cache and the install
+    renames that directory, so two workers doing it at once can fail.  A
+    worker therefore refuses to run the networked suite, and the skip message
+    names the serial command that runs it.
     """
 
     env = os.environ if environ is None else environ

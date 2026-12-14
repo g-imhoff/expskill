@@ -80,14 +80,3 @@ def checkout_copy(source: Path | str, owner=None) -> Path:
     dest = Path(holder.name) / src.name
     shutil.copytree(src, dest, symlinks=False, copy_function=shutil.copy2)
     return dest
-
-
-try:
-    import pytest as _pytest
-
-    @_pytest.fixture(scope="session")
-    def shared_artifact_factory():
-        """Session-scoped pytest access to :func:`shared_artifact`."""
-        return shared_artifact
-except ImportError:  # pragma: no cover - pytest is always present in practice
-    pass
