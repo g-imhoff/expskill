@@ -1,0 +1,11 @@
+{
+  "schema_version": "skill-policies.v1",
+  "allow_implicit_invocation": {
+    "autonomous-run": false,
+    "grill-me": false,
+    "proposals": false,
+    "roast": false,
+    "roast-loop": false,
+    "unslop": false
+  }
+}

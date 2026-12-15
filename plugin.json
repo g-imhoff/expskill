@@ -1,0 +1,16 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "expskill",
+  "displayName": "ExpSkill",
+  "version": "0.1.15",
+  "description": "ExpSkill skills and hooks for Antigravity, generated from the canonical content tree.",
+  "license": "MIT",
+  "repository": "https://github.com/g-imhoff/expskill",
+  "keywords": [
+    "antigravity",
+    "skills"
+  ],
+  "author": {
+    "name": "g-imhoff"
+  }
+}

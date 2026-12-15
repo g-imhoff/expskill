@@ -1,0 +1,77 @@
+{
+  "inputs": [
+    {
+      "path": "plugins/expskill/antigravity/hooks.json",
+      "sha256": "baacd22dfd6aeaeb18bff5ce8534262ff456bea51e27f118ce16add06d52547a"
+    },
+    {
+      "path": "plugins/expskill/antigravity/hooks/inject_authoring.py",
+      "sha256": "ca60564cd7a672b868c99abd34f97cd28ad4ddf2fbf3a7bae94c95aa55b41129"
+    },
+    {
+      "path": "plugins/expskill/antigravity/hooks/inject_unslop.py",
+      "sha256": "50d758beda56bb18197e103763c6800cf4828f746c935bda01bca5673eb7bc55"
+    },
+    {
+      "path": "plugins/expskill/antigravity/plugin.json",
+      "sha256": "42f22c19210d15ac616d120eebfdaf1ea2e4b0cc378221fe341b024d28dc3307"
+    },
+    {
+      "path": "plugins/expskill/content/docs/antigravity.md",
+      "sha256": "24b549001a983dee54b941d3c95ddc99ada977ebd6426419824e843fe4fa85ae"
+    },
+    {
+      "path": "plugins/expskill/content/policies/authoring-runtime.json",
+      "sha256": "2a76131ffaaeeb17994a039e3eb2f9e57f37b7d1b746fc8fded810a887b8aff2"
+    },
+    {
+      "path": "plugins/expskill/content/policies/skills.json",
+      "sha256": "da67ff5de3a545eb1cc032e681c2b45a94d93ca7622b9d9ef87224191ce52c67"
+    },
+    {
+      "path": "plugins/expskill/content/policies/unslop-runtime.json",
+      "sha256": "feb9179d433386257c024e26dff2dfc14c7e872594b156c03e2c2fedb8b40aeb"
+    },
+    {
+      "path": "plugins/expskill/content/skills/autonomous-run/SKILL.md",
+      "sha256": "21bdc0a085dfd31cc44d7935675be8158280292096182fb25a650cbdd9effdd6"
+    },
+    {
+      "path": "plugins/expskill/content/skills/grill-me/SKILL.md",
+      "sha256": "2c889e4a256f121906c5f0362e90c45606a620da2a6e562b74e947eea37d4bc2"
+    },
+    {
+      "path": "plugins/expskill/content/skills/proposals/SKILL.md",
+      "sha256": "7daad92b2d54b5eed039d1db38c1e51d853283fcebbbdb9e0fef9f3f1531b8fe"
+    },
+    {
+      "path": "plugins/expskill/content/skills/roast-loop/SKILL.md",
+      "sha256": "78c0b935ae0713df61d31ea33b24e50a1a8a7b9b21b118a800821a50f39c7a26"
+    },
+    {
+      "path": "plugins/expskill/content/skills/roast/SKILL.md",
+      "sha256": "ea988a347ce56ec22cd1dd84a61d8b17097c9f6d8560bfd5a6219f30c871bec2"
+    },
+    {
+      "path": "plugins/expskill/content/skills/unslop/SKILL.md",
+      "sha256": "4841d6e99be2ccefff40b40ea1bd77c2acdfa0b9f6d20304974f894355262a02"
+    },
+    {
+      "path": "plugins/expskill/content/third-party/licenses/mattpocock-skills-MIT.txt",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    },
+    {
+      "path": "plugins/expskill/content/third-party/licenses/pstack-MIT.txt",
+      "sha256": "bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e"
+    },
+    {
+      "path": "scripts/artifact_contract.py",
+      "sha256": "0afbe934d94efbaa6c2a9ef730b8bfb60d78788b1a28fa8a189415b519fd9e2a"
+    },
+    {
+      "path": "scripts/build_antigravity_package.py",
+      "sha256": "c5d74c209fce8fa0fa6a43e12ea350b6fa6e7ad87b86d99e9298746c1e8f56b8"
+    }
+  ],
+  "schema_version": "antigravity-provenance.v1"
+}
