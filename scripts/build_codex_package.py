@@ -24,14 +24,12 @@ try:
         ARTIFACT_FILE_MODE,
         ARTIFACT_MTIME,
     )
-    from scripts.render_codex import RenderError, render_all
 except ModuleNotFoundError:
     from artifact_contract import (  # type: ignore[no-redef]
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
         ARTIFACT_MTIME,
     )
-    from render_codex import RenderError, render_all  # type: ignore[no-redef]
 
 
 PROVENANCE_SCHEMA_VERSION = "codex-provenance.v1"
@@ -255,16 +253,11 @@ def build_codex_package(
     codex = package / "codex"
     required = (
         content / "skills",
-        content / "agents",
-        content / "agents.json",
-        content / "scripts",
-        content / "policies" / "execution-policy.json",
         content / "policies" / "skills.json",
         content / "policies" / "unslop-runtime.json",
         content / "policies" / "authoring-runtime.json",
         content / "third-party",
         codex / "skill-adapters",
-        codex / "agents.json",
         codex / "hooks",
     )
     for path in required:
@@ -281,7 +274,6 @@ def build_codex_package(
         sources: list[tuple[str, Path]] = []
         _write_manifest(package, staging)
         _copy_tree(content / "skills", staging / "skills", "canonical skills")
-        _copy_tree(content / "scripts", staging / "scripts", "canonical shared scripts")
         _copy_tree(
             codex / "skill-adapters",
             staging / "skills",
@@ -289,22 +281,16 @@ def build_codex_package(
         )
         _copy_tree(codex / "hooks", staging / "hooks", "Codex hooks")
         _copy_tree(content / "third-party", staging / "third-party", "canonical third-party content")
-        policy = content / "policies" / "execution-policy.json"
         skill_policy = content / "policies" / "skills.json"
         unslop_runtime = content / "policies" / "unslop-runtime.json"
         authoring_runtime = content / "policies" / "authoring-runtime.json"
-        _regular_file(policy, "canonical execution policy")
         _regular_file(skill_policy, "canonical skill policy")
         _regular_file(unslop_runtime, "canonical Unslop runtime policy")
         _regular_file(authoring_runtime, "canonical authoring runtime policy")
         (staging / "assets").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(policy, staging / "assets" / "execution-policy.json")
         shutil.copyfile(skill_policy, staging / "assets" / "skill-policies.json")
         shutil.copyfile(unslop_runtime, staging / "assets" / "unslop-runtime.json")
         shutil.copyfile(authoring_runtime, staging / "assets" / "authoring-runtime.json")
-        rendered = render_all(root)
-        for relative, text in sorted(rendered.items()):
-            _write_text(staging / relative, text)
         # The generated package is self-contained; its hook is at /hooks.
         hook = staging / "hooks" / "hooks.json"
         hook_text = hook.read_text(encoding="utf-8").replace("${PLUGIN_ROOT}/codex/hooks/", "${PLUGIN_ROOT}/hooks/")
@@ -312,17 +298,12 @@ def build_codex_package(
 
         source_paths = [
             package / ".codex-plugin" / "plugin.json",
-            codex / "agents.json",
-            content / "agents.json",
-            root / "scripts" / "render_codex.py",
             root / "scripts" / "build_codex_package.py",
             root / "scripts" / "build_codex_marketplace.py",
             root / "scripts" / "artifact_contract.py",
         ]
         for tree in (
             content / "skills",
-            content / "agents",
-            content / "scripts",
             content / "policies",
             content / "third-party",
             codex / "skill-adapters",
@@ -339,10 +320,6 @@ def build_codex_package(
         _normalize(staging)
         _require_staging_identity(staging_fd, staging, staging_identity)
         staging.rename(output)
-    except RenderError as error:
-        if staging_fd is not None and staging_identity is not None:
-            _discard_owned_staging(staging_fd, staging, staging_identity)
-        raise BuildError(str(error)) from error
     except BaseException:
         if staging_fd is not None and staging_identity is not None:
             _discard_owned_staging(staging_fd, staging, staging_identity)

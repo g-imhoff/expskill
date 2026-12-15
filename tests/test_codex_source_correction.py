@@ -10,8 +10,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts.render_codex import render_agents as render_codex_agents
-from scripts.render_opencode import render_agents as render_opencode_agents
 from tests.build_cache import shared_artifact
 
 
@@ -87,46 +85,6 @@ class CodexSourceCorrectionTests(unittest.TestCase):
             self.assertEqual(build_codex_marketplace(ROOT, plain), plain)
             self.assertTrue((plain / "plugins/expskill/skills").is_dir())
 
-    def test_agent_prose_has_one_neutral_source(self) -> None:
-        content_path = PLUGIN_ROOT / "content" / "agents.json"
-        content = json.loads(content_path.read_text(encoding="utf-8"))
-        codex = json.loads(
-            (PLUGIN_ROOT / "codex" / "agents.json").read_text(encoding="utf-8")
-        )
-        opencode = json.loads(
-            (PLUGIN_ROOT / "opencode" / "agents.json").read_text(encoding="utf-8")
-        )
-
-        self.assertEqual(set(content), {"schema_version", "runtime_paragraph", "agents"})
-        self.assertEqual(set(content["agents"]), set(codex["agents"]))
-        self.assertEqual(set(content["agents"]), set(opencode["agents"]))
-        for entry in codex["agents"].values():
-            self.assertTrue({"description", "closing"}.isdisjoint(entry))
-        for entry in opencode["agents"].values():
-            self.assertTrue({"description", "closing"}.isdisjoint(entry))
-        self.assertNotIn("runtime_paragraph", opencode)
-
-    def test_agent_metadata_mutation_reaches_both_hosts(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            copied = Path(temporary) / "repo"
-            import shutil
-
-            shutil.copytree(
-                ROOT,
-                copied,
-                ignore=shutil.ignore_patterns(".git", "__pycache__", ".testbin"),
-            )
-            content_path = copied / "plugins" / "expskill" / "content" / "agents.json"
-            content = json.loads(content_path.read_text(encoding="utf-8"))
-            marker = "Canonical metadata mutation marker."
-            content["agents"]["review"]["description"] = marker
-            content_path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
-
-            codex = render_codex_agents(copied)["agents/review.toml"]
-            opencode = render_opencode_agents(copied)["review"]
-            self.assertIn(marker, codex)
-            self.assertIn(marker, opencode)
-
     def test_unslop_runtime_prose_is_canonical_content(self) -> None:
         policy_path = PLUGIN_ROOT / "content" / "policies" / "unslop-runtime.json"
         policy = json.loads(policy_path.read_text(encoding="utf-8"))
@@ -149,20 +107,6 @@ class CodexSourceCorrectionTests(unittest.TestCase):
         expected = policy_path.read_bytes()
         self.assertEqual((codex / "assets" / "unslop-runtime.json").read_bytes(), expected)
         self.assertEqual((opencode / "assets" / "unslop-runtime.json").read_bytes(), expected)
-
-    def test_codex_agent_profiles_ship_inside_the_built_marketplace(self) -> None:
-        from scripts.build_codex_marketplace import build_codex_marketplace
-
-        with tempfile.TemporaryDirectory() as temporary:
-            marketplace = build_codex_marketplace(ROOT, Path(temporary) / "marketplace")
-            profiles = sorted(
-                (marketplace / "plugins" / "expskill" / "agents").glob("*.toml")
-            )
-
-            self.assertEqual(len(profiles), 7)
-            for profile in profiles:
-                self.assertTrue(profile.is_file() and not profile.is_symlink())
-                self.assertIn("developer_instructions", profile.read_text(encoding="utf-8"))
 
     def test_codex_package_is_regular_and_provenanced(self) -> None:
         output = shared_artifact("codex")

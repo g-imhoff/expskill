@@ -92,75 +92,52 @@ PY
         fi
         codex plugin marketplace add "$remote" --ref "$sha" ||
             fail 'Codex marketplace registration failed. Check the error above and network access, then retry this installer.'
-        installed=$(codex plugin add expskill@expskill --json) ||
+        codex plugin add expskill@expskill ||
             fail 'Codex plugin installation failed. Check the error above, then retry this installer.'
-        # Use the CLI-returned package path. Stage copies, preserve replaced paths,
-        # and rename profiles into place so old symlinks are never followed.
-        python3 - "$installed" "${CODEX_HOME:-$HOME/.codex}" <<'PY' ||
-import json
+        python3 - "${CODEX_HOME:-$HOME/.codex}" <<'PY' ||
 import os
 from pathlib import Path
-import shutil
 import sys
 import tempfile
 
+stale = ("expskill-critical-reviewer.toml", "expskill-implementer-high.toml", "expskill-reviewer.toml", "expskill-verifier.toml", "expskill-verifier-low.toml", "expskill-designer.toml", "expskill-explorer.toml", "expskill-implementer.toml", "expskill-planner.toml", "expskill-review.toml", "expskill-spec.toml", "expskill-test-engineer.toml")
+shipped = {
+    "designer.toml": "Run one Design session inside its isolated helper-owned worktree.",
+    "explorer.toml": "Gather bounded codebase evidence read-only.",
+    "implementer.toml": "Implement exactly one owned node with task-local red-green-refactor.",
+    "planner.toml": "Own one Plan session and its private Plan Graph, keeping tracked source read-only.",
+    "review.toml": "Independently review one immutable implementation candidate.",
+    "spec.toml": "Independently judge one immutable candidate against its accepted specification.",
+    "test-engineer.toml": "Define shared acceptance tests and regression targets for a development change.",
+}
+
 try:
-    result = json.loads(sys.argv[1])
-    installed = result.get("installedPath") if isinstance(result, dict) else None
-    if not isinstance(installed, str) or not installed or not Path(installed).is_absolute():
-        raise ValueError("Codex did not return an absolute installedPath")
-    source = Path(installed) / "agents"
-    target = Path(sys.argv[2]) / "agents"
-    backup_root = target.parent / "agent-backups"
-    roles = ("designer", "explorer", "implementer", "planner", "review", "spec", "test-engineer")
-    names = [role + ".toml" for role in roles]
-    if target.is_symlink():
-        raise ValueError("agents directory is a symlink: " + str(target))
-    if backup_root.is_symlink() or (backup_root.exists() and not backup_root.is_dir()):
-        raise ValueError("agent backup storage is not a regular directory: " + str(backup_root))
-    for name in names:
-        profile, destination = source / name, target / name
-        if profile.is_symlink() or not profile.is_file():
-            raise ValueError("missing regular packaged profile: " + str(profile))
-        if destination.exists() and not destination.is_symlink() and not destination.is_file():
-            raise ValueError("profile destination is not a regular file: " + str(destination))
-    target.mkdir(parents=True, exist_ok=True)
-    for stale in ("expskill-critical-reviewer.toml", "expskill-implementer-high.toml", "expskill-reviewer.toml", "expskill-verifier.toml", "expskill-verifier-low.toml", "expskill-designer.toml", "expskill-explorer.toml", "expskill-implementer.toml", "expskill-planner.toml", "expskill-review.toml", "expskill-spec.toml", "expskill-test-engineer.toml"):
-        stale_path = target / stale
-        if os.path.lexists(str(stale_path)):
-            backup_root.mkdir(parents=True, exist_ok=True)
-            archive = Path(tempfile.mkdtemp(prefix="expskill-backup-", dir=str(backup_root)))
-            os.replace(str(stale_path), str(archive / stale))
-            print("Retired profile moved to " + str(archive / stale), flush=True)
-    for legacy in sorted(target.glob("expskill-backup-*")):
-        if legacy.is_symlink() or not legacy.is_dir():
-            continue
-        backup_root.mkdir(parents=True, exist_ok=True)
+    agents = Path(sys.argv[1]) / "agents"
+    backup_root = agents.parent / "agent-backups"
+    retired = [agents / name for name in stale if os.path.lexists(str(agents / name))]
+    for name, description in shipped.items():
+        profile = agents / name
+        if not profile.is_symlink() and profile.is_file():
+            if ('description = "' + description + '"').encode() in profile.read_bytes().splitlines():
+                retired.append(profile)
+    for legacy in sorted(agents.glob("expskill-backup-*")):
+        if not legacy.is_symlink() and legacy.is_dir():
+            retired.append(legacy)
+    if retired:
+        if agents.is_symlink():
+            raise ValueError("agents directory is a symlink: " + str(agents))
+        if backup_root.is_symlink() or (backup_root.exists() and not backup_root.is_dir()):
+            raise ValueError("agent backup storage is not a regular directory: " + str(backup_root))
+        backup_root.mkdir(exist_ok=True)
         archive = Path(tempfile.mkdtemp(prefix="expskill-backup-", dir=str(backup_root)))
-        os.replace(str(legacy), str(archive / legacy.name))
-        print("Existing backup moved to " + str(archive / legacy.name), flush=True)
-    backup = None
-    with tempfile.TemporaryDirectory(prefix=".expskill-stage-", dir=str(target.parent)) as staging:
-        for name in names:
-            shutil.copy2(str(source / name), str(Path(staging) / name))
-        for name in names:
-            destination = target / name
-            if not destination.is_symlink() and destination.is_file():
-                if destination.read_bytes() == (source / name).read_bytes():
-                    continue
-            if os.path.lexists(str(destination)):
-                if backup is None:
-                    backup_root.mkdir(parents=True, exist_ok=True)
-                    backup = Path(tempfile.mkdtemp(prefix="expskill-backup-", dir=str(backup_root)))
-                    print("Existing profiles backed up in " + str(backup), flush=True)
-                os.replace(str(destination), str(backup / name))
-            os.replace(str(Path(staging) / name), str(destination))
-    print("Installed seven agent profiles in " + str(target))
+        print("Moving retired ExpSkill agent profiles to " + str(archive), flush=True)
+        for path in retired:
+            os.replace(str(path), str(archive / path.name))
 except (OSError, ValueError) as error:
-    print("Could not install Codex agent profiles: " + str(error), file=sys.stderr)
+    print("Could not retire ExpSkill agent profiles: " + str(error), file=sys.stderr)
     sys.exit(1)
 PY
-            fail 'Codex plugin is installed, but agent profiles are incomplete. Resolve the path or package error above, then copy its seven agents/*.toml profiles into your Codex agents directory (preserving existing files).'
+            fail 'Codex plugin is installed, but agent profiles from an earlier ExpSkill release were not retired. Resolve the path error above, then retry this installer.'
         printf 'ExpSkill installed or updated successfully for Codex. Review and trust the plugin hook in /hooks, then start a new Codex session.\n'
         ;;
     OpenCode)

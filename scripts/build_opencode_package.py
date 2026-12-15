@@ -13,7 +13,6 @@ import argparse
 import ctypes
 import errno
 import hashlib
-import json
 import os
 import shutil
 import stat
@@ -46,7 +45,6 @@ try:
         PLATFORM_SOURCE_FILES,
         PLATFORM_PLUGIN_DIRECTORY,
         PLATFORM_PLUGIN_FILES,
-        PROVENANCE_SCHEMA_VERSION,
         canonical_provenance,
     )
 except ModuleNotFoundError:
@@ -66,7 +64,6 @@ except ModuleNotFoundError:
         PLATFORM_SOURCE_FILES,
         PLATFORM_PLUGIN_DIRECTORY,
         PLATFORM_PLUGIN_FILES,
-        PROVENANCE_SCHEMA_VERSION,
         canonical_provenance,
     )
 
@@ -374,7 +371,7 @@ def _validate_platform_source(source_root: Path) -> None:
     """Require the exact checked-in platform source roster.
 
     Generated OpenCode documents belong in the private build artifact.  An
-    extra top-level directory (for example a checked-in ``agents`` or
+    extra top-level entry (for example a checked-in ``commands`` or
     ``catalog.json``) is therefore an input defect rather than something the
     builder may silently ignore.
     """
@@ -471,12 +468,6 @@ def _provenance_sources(root: Path) -> list[tuple[str, Path]]:
         canonical_root / "codex" / "skill-adapters", "Codex skill adapters"
     ):
         add_file(path)
-    add_file(canonical_root / "codex" / "agents.json")
-    add_file(canonical_root / "content" / "agents.json")
-    for _relative, path in _iter_regular_files(
-        canonical_root / "content" / "agents", "canonical agent bodies"
-    ):
-        add_file(path)
     for relative in (
         Path("scripts/artifact_contract.py"),
         Path("scripts/build_opencode_package.py"),
@@ -544,14 +535,6 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
         raise
     assert snapshot_identity is not None
     return snapshot_root, snapshot_parent, snapshot_identity
-
-
-def _write_json(path: Path, payload: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
 
 
 def _write_rendered(output_root: Path, rendered: dict[str, str]) -> list[Path]:
@@ -1214,10 +1197,6 @@ def _directory_inventory_with_errors(
     return matches, unobservable
 
 
-def _directory_names_with_identity(parent_fd: int, expected: tuple[int, int]) -> list[str]:
-    return _directory_inventory_with_errors(parent_fd, expected)[0]
-
-
 _RECLAIM_ATTEMPTS = 8
 
 
@@ -1626,8 +1605,6 @@ def build_opencode_package(
         *COPY_TREES,
         *COPY_FILES,
         COPY_LICENSES,
-        Path("content") / "agents",
-        Path("codex") / "agents.json",
         Path("codex") / "skill-adapters",
         Path("opencode") / PLATFORM_PLUGIN_DIRECTORY,
         OPENCODE_README_SOURCE,
@@ -1640,7 +1617,6 @@ def build_opencode_package(
     # Validate the complete set of source trees before staging so a stray
     # symlink cannot hide in an un-copied input directory.
     list(_iter_regular_files(platform_root, "OpenCode platform source"))
-    list(_iter_regular_files(canonical_root / "content" / "agents", "canonical agent bodies"))
     list(
         _iter_regular_files(
             canonical_root / "codex" / "skill-adapters",

@@ -19,18 +19,16 @@ class ContentHostLayoutTests(unittest.TestCase):
 
         content = PLUGIN_ROOT / "content"
         self.assertTrue((content / "skills").is_dir())
-        self.assertTrue((content / "agents").is_dir())
         self.assertTrue((PLUGIN_ROOT / "codex").is_dir())
         self.assertTrue((PLUGIN_ROOT / "opencode").is_dir())
         self.assertFalse((PLUGIN_ROOT / "skills").exists())
-        self.assertFalse((PLUGIN_ROOT / "assets" / "agents").exists())
 
         markdown = [
             path
             for path in PLUGIN_ROOT.rglob("*.md")
             if "third-party" not in path.parts
             and "runtime" not in path.parts
-            and (path.name == "SKILL.md" or path.parent.name in {"agents", "commands"})
+            and (path.name == "SKILL.md" or path.parent.name == "commands")
         ]
         outside_content = [path for path in markdown if content not in path.parents]
         self.assertEqual(outside_content, [])
@@ -49,23 +47,24 @@ class ContentHostLayoutTests(unittest.TestCase):
                 path
                 for path in tracked
                 if path.endswith(generated_suffixes)
-                and ("/skills/" in path or "/agents/" in path or "/commands/" in path)
+                and ("/skills/" in path or "/commands/" in path)
             ],
             [],
         )
         self.assertFalse((ROOT / ".agents" / "plugins" / "marketplace.json").exists())
 
     def test_codex_marketplace_builder_emits_the_only_installable_codex_tree(self) -> None:
+        skills = {path.parent.name for path in (PLUGIN_ROOT / "content" / "skills").glob("*/SKILL.md")}
         with tempfile.TemporaryDirectory() as temporary:
             marketplace = build_codex_marketplace(
                 ROOT,
                 Path(temporary) / "marketplace",
             )
             plugin = marketplace / "plugins" / "expskill"
-            self.assertEqual(len(tuple(plugin.glob("skills/*/SKILL.md"))), 17)
+            self.assertEqual({path.parent.name for path in plugin.glob("skills/*/SKILL.md")}, skills)
             self.assertEqual(
-                len(tuple(plugin.glob("skills/*/agents/openai.yaml"))),
-                17,
+                {path.parents[1].name for path in plugin.glob("skills/*/agents/openai.yaml")},
+                skills,
             )
             self.assertTrue(
                 (marketplace / ".agents" / "plugins" / "marketplace.json").is_file()
@@ -75,8 +74,8 @@ class ContentHostLayoutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = build_codex_package(ROOT, Path(temporary) / "runtime")
             self.assertEqual(
-                (output / "assets" / "execution-policy.json").read_bytes(),
-                (PLUGIN_ROOT / "content" / "policies" / "execution-policy.json").read_bytes(),
+                (output / "assets" / "skill-policies.json").read_bytes(),
+                (PLUGIN_ROOT / "content" / "policies" / "skills.json").read_bytes(),
             )
 
     def test_codex_builder_requires_an_existing_output_parent(self) -> None:

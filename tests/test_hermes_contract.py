@@ -6,36 +6,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.build_hermes_package import BuildError, build_hermes_package
-from scripts.render_hermes import (
-    MODEL_POLICY as HERMES_MODEL_POLICY,
-    render_agents,
-    skill_inventory,
-)
-from scripts.validate import _parse_frontmatter, _parse_overlay_frontmatter, validate_repository
+from scripts.build_hermes_package import build_hermes_package
+from scripts.render_opencode import skill_inventory
+from scripts.validate import _parse_frontmatter, validate_repository
 from tests.build_cache import shared_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
-AGENTS = (
-    "explorer",
-    "planner",
-    "designer",
-    "implementer",
-    "test-engineer",
-    "review",
-    "spec",
-)
-FACETS = {
-    "designer": ("designer", "workspace-write"),
-    "explorer": ("explorer", "read-only"),
-    "implementer": ("implementer", "workspace-write"),
-    "planner": ("planner", "workspace-write"),
-    "review": ("review", "read-only"),
-    "spec": ("spec", "read-only"),
-    "test-engineer": ("test-engineer", "read-only"),
-}
 
 
 class HermesContractTests(unittest.TestCase):
@@ -99,32 +77,6 @@ class HermesContractTests(unittest.TestCase):
                 assert frontmatter is not None
                 self.assertEqual(frontmatter.get("name"), name)
 
-    def test_every_agent_matches_pure_renderer_and_canonical_profile(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        self.assertEqual(set(rendered), set(AGENTS))
-        content = json.loads((PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8"))
-        runtime = json.loads((PLUGIN_ROOT / "hermes" / "agents.json").read_text(encoding="utf-8"))["runtime_paragraph"]
-        for name in AGENTS:
-            with self.subTest(agent=name):
-                contents = (artifact / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertEqual(contents, rendered[name])
-                errors: list[str] = []
-                parsed = _parse_overlay_frontmatter(contents, f"agent {name}", errors)
-                self.assertEqual(errors, [])
-                assert parsed is not None
-                scalars, _mappings, _block = parsed
-                role, sandbox = FACETS[name]
-                self.assertEqual(scalars.get("name"), name)
-                self.assertEqual(scalars.get("role"), role)
-                self.assertEqual(scalars.get("sandbox"), sandbox)
-                self.assertEqual(scalars.get("model_policy"), HERMES_MODEL_POLICY)
-                self.assertIn(content["agents"][name]["description"], contents)
-                self.assertIn(content["agents"][name]["closing"], contents)
-                canonical_body = (PLUGIN_ROOT / "content" / "agents" / f"{name}.md").read_text(encoding="utf-8").strip()
-                self.assertIn(canonical_body, contents)
-                self.assertIn(" ".join(runtime.split()), " ".join(contents.split()))
-
     def test_manifest_matches_agent_plugins_v1_and_base_version(self) -> None:
         manifest = json.loads((PLUGIN_ROOT / "hermes" / "plugin.json").read_text(encoding="utf-8"))
         codex_manifest = json.loads((PLUGIN_ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -136,33 +88,9 @@ class HermesContractTests(unittest.TestCase):
         self.assertEqual(manifest["version"], str(codex_manifest["version"]).split("+")[0])
         self.assertEqual(manifest["license"], "MIT")
 
-    def test_execution_policy_is_copied_to_artifact(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        canonical = (PLUGIN_ROOT / "content" / "policies" / "execution-policy.json").read_bytes()
-        self.assertEqual((artifact / "assets" / "execution-policy.json").read_bytes(), canonical)
-
     def test_validation_does_not_require_checked_in_generated_mirrors(self) -> None:
         self.assertEqual(validate_repository(ROOT), ())
-        self.assertFalse((PLUGIN_ROOT / "hermes" / "agents").exists())
         self.assertFalse((PLUGIN_ROOT / "hermes" / "skills").exists())
-
-    def test_validation_reports_malformed_canonical_closing(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "content" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        del spec["agents"]["review"]["closing"]
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("closing" in error for error in errors), errors)
-
-    def test_validation_rejects_wrong_agent_facet(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "hermes" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        spec["agents"]["review"]["sandbox"] = "workspace-write"
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("hermes agent" in error for error in errors), errors)
 
     def test_source_mutation_changes_fresh_artifact_only(self) -> None:
         root = self.copy_repository()

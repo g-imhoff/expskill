@@ -1,11 +1,10 @@
 """Build a deterministic, self-contained Antigravity ``expskill`` plugin.
 
 The checked-in Antigravity directory contains only platform-owned source
-(``plugin.json``, ``agents.json``, ``hooks.json``, and ``hooks/``). This
-builder stages an installable Antigravity plugin in an explicit output
-directory, materializes the universal source assets as regular files, never
-follows symlink inputs, and never emits generated output inside the tracked
-source package.
+(``plugin.json``, ``hooks.json``, and ``hooks/``). This builder stages an
+installable Antigravity plugin in an explicit output directory, materializes
+the universal source assets as regular files, never follows symlink inputs,
+and never emits generated output inside the tracked source package.
 
 Install a published release::
 
@@ -32,11 +31,9 @@ from typing import Iterable
 sys.dont_write_bytecode = True
 
 try:
-    from scripts.render_antigravity import RenderError, render_all
     from scripts.artifact_contract import (
         ANTIGRAVITY_HOOK_SCRIPTS,
         ANTIGRAVITY_PLATFORM_FILES,
-        ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION,
         ANTIGRAVITY_README_SOURCE,
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
@@ -50,11 +47,9 @@ try:
         antigravity_provenance,
     )
 except ModuleNotFoundError:
-    from render_antigravity import RenderError, render_all
     from artifact_contract import (
         ANTIGRAVITY_HOOK_SCRIPTS,
         ANTIGRAVITY_PLATFORM_FILES,
-        ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION,
         ANTIGRAVITY_README_SOURCE,
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
@@ -366,7 +361,7 @@ def _validate_platform_source(source_root: Path) -> None:
     """Require the exact checked-in Antigravity platform source roster."""
 
     _ensure_regular_directory(source_root, "Antigravity platform source")
-    expected = {"plugin.json", "agents.json", "hooks.json", "hooks"}
+    expected = {"plugin.json", "hooks.json", "hooks"}
     try:
         entries = {entry.name: entry for entry in source_root.iterdir()}
     except OSError as error:
@@ -380,7 +375,7 @@ def _validate_platform_source(source_root: Path) -> None:
         if missing:
             details.append(f"missing entries {missing!r}")
         raise BuildError("Antigravity platform source roster is invalid: " + "; ".join(details))
-    for name in ("plugin.json", "agents.json", "hooks.json"):
+    for name in ("plugin.json", "hooks.json"):
         _ensure_regular_file(entries[name], f"Antigravity platform source {name!r}")
     hooks_dir = entries["hooks"]
     _ensure_regular_directory(hooks_dir, "Antigravity platform hooks directory")
@@ -453,19 +448,13 @@ def _provenance_sources(root: Path) -> list[tuple[str, Path]]:
     add_file(canonical_root / ANTIGRAVITY_README_SOURCE)
     for _relative, path in _iter_regular_files(canonical_root / COPY_LICENSES, "canonical licenses"):
         add_file(path)
-    for name in ("plugin.json", "agents.json", "hooks.json"):
+    for name in ("plugin.json", "hooks.json"):
         add_file(platform_root / name)
     for name in ANTIGRAVITY_HOOK_SCRIPTS:
         add_file(platform_root / "hooks" / name)
-    add_file(canonical_root / "content" / "agents.json")
-    for _relative, path in _iter_regular_files(
-        canonical_root / "content" / "agents", "canonical agent bodies"
-    ):
-        add_file(path)
     for relative in (
         Path("scripts/artifact_contract.py"),
         Path("scripts/build_antigravity_package.py"),
-        Path("scripts/render_antigravity.py"),
     ):
         add_file(root / relative)
     return sorted(sources, key=lambda item: item[0])
@@ -510,33 +499,6 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
         raise
     assert snapshot_identity is not None
     return snapshot_root, snapshot_parent, snapshot_identity
-
-
-def _write_rendered(output_root: Path, rendered: dict[str, str]) -> list[Path]:
-    files: list[Path] = []
-    for relative, contents in sorted(rendered.items()):
-        target = output_root / relative
-        binding = _staging_binding_for(target)
-        if binding is not None:
-            output_binding, target_relative = binding
-            try:
-                _write_bytes_at(
-                    output_binding.staging_fd,
-                    target_relative,
-                    contents.encode("utf-8"),
-                )
-                metadata = _stat_at(output_binding.staging_fd, target_relative)
-            except OSError as error:
-                raise BuildError(f"rendered output cannot be written: {target}: {error}") from error
-            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(contents, encoding="utf-8")
-            if target.is_symlink() or not target.is_file():
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        files.append(target)
-    return files
 
 
 def _write_provenance(root: Path, output_root: Path) -> Path:
@@ -1506,8 +1468,6 @@ def build_antigravity_package(
         *COPY_FILES,
         COPY_LICENSES,
         ANTIGRAVITY_README_SOURCE,
-        Path("content") / "agents",
-        Path("antigravity") / "agents.json",
         Path("antigravity") / "plugin.json",
         Path("antigravity") / "hooks.json",
         Path("antigravity") / "hooks",
@@ -1518,7 +1478,6 @@ def build_antigravity_package(
     _ensure_regular_directory(platform_root, "Antigravity platform source")
     _validate_platform_source(platform_root)
     list(_iter_regular_files(platform_root, "Antigravity platform source"))
-    list(_iter_regular_files(canonical_root / "content" / "agents", "canonical agent bodies"))
     list(_iter_regular_files(canonical_root / "content" / "skills", "canonical skills"))
     try:
         canonical_root_resolved = canonical_root.resolve(strict=True)
@@ -1597,11 +1556,6 @@ def build_antigravity_package(
         snapshot_platform = snapshot_canonical / "antigravity"
         _copy_platform_source(snapshot_platform, staging)
         _copy_canonical_source(snapshot_canonical, staging)
-        try:
-            rendered = render_all(snapshot_root)
-        except RenderError as error:
-            raise BuildError(str(error)) from error
-        _write_rendered(staging, rendered)
         _write_provenance(snapshot_root, staging)
         _normalize_artifact_modes(staging)
         _verify_live_sources_against_snapshot(root, snapshot_root)

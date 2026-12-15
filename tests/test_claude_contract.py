@@ -9,55 +9,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.build_claude_package import BuildError, build_claude_package
-from scripts.render_claude import (
-    CLAUDE_READ_TOOLS,
-    CLAUDE_WRITE_TOOLS,
-    render_agents,
-    skill_inventory,
-)
-from scripts.validate import _parse_frontmatter, _parse_overlay_frontmatter, validate_repository
+from scripts.build_claude_package import build_claude_package
+from scripts.render_opencode import skill_inventory
+from scripts.validate import _parse_frontmatter, validate_repository
 from tests.build_cache import shared_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
 CLAUDE_ROOT = PLUGIN_ROOT / "claude"
-AGENTS = (
-    "explorer",
-    "planner",
-    "designer",
-    "implementer",
-    "test-engineer",
-    "review",
-    "spec",
-)
-# Codex luna roles run on the haiku family; Codex sol roles run on opus.
-# Read-only OpenCode permission maps collapse to the read tool set, while the
-# workspace-write maps add Edit and Write.
-FACETS = {
-    "designer": ("haiku", CLAUDE_WRITE_TOOLS),
-    "explorer": ("haiku", CLAUDE_READ_TOOLS),
-    "implementer": ("haiku", CLAUDE_WRITE_TOOLS),
-    "planner": ("haiku", CLAUDE_READ_TOOLS),
-    "review": ("opus", CLAUDE_READ_TOOLS),
-    "spec": ("opus", CLAUDE_READ_TOOLS),
-    "test-engineer": ("haiku", CLAUDE_READ_TOOLS),
-}
 
 
 class ClaudeContractTests(unittest.TestCase):
-    def copy_repository(self, *, include_git: bool = True) -> Path:
+    def copy_repository(self) -> Path:
         temporary_directory = tempfile.TemporaryDirectory()
         self.addCleanup(temporary_directory.cleanup)
         temporary = Path(temporary_directory.name)
-        ignored = ["__pycache__", "*.pyc", "*.pyo", ".testbin"]
-        if not include_git:
-            ignored.append(".git")
         shutil.copytree(
             ROOT,
             temporary / "repo",
-            ignore=shutil.ignore_patterns(*ignored),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".testbin"),
         )
         return temporary / "repo"
 
@@ -110,33 +81,6 @@ class ClaudeContractTests(unittest.TestCase):
                 self.assertEqual(errors, [])
                 assert frontmatter is not None
                 self.assertEqual(frontmatter.get("name"), name)
-
-    def test_every_agent_matches_pure_renderer_and_canonical_profile(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        self.assertEqual(set(rendered), set(AGENTS))
-        content = json.loads((PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8"))
-        runtime = json.loads((CLAUDE_ROOT / "agents.json").read_text(encoding="utf-8"))["runtime_paragraph"]
-        for name in AGENTS:
-            with self.subTest(agent=name):
-                contents = (self.plugin_dir(artifact) / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertEqual(contents, rendered[name])
-                errors: list[str] = []
-                parsed = _parse_overlay_frontmatter(contents, f"agent {name}", errors)
-                self.assertEqual(errors, [])
-                assert parsed is not None
-                scalars, mappings, _block = parsed
-                model, tools = FACETS[name]
-                self.assertEqual(scalars.get("name"), name)
-                self.assertEqual(scalars.get("model"), model)
-                self.assertEqual(mappings, {"tools"})
-                for tool in tools:
-                    self.assertIn(f"\n  - {tool}\n", contents)
-                self.assertIn(content["agents"][name]["description"], contents)
-                self.assertIn(content["agents"][name]["closing"], contents)
-                canonical_body = (PLUGIN_ROOT / "content" / "agents" / f"{name}.md").read_text(encoding="utf-8").strip()
-                self.assertIn(canonical_body, contents)
-                self.assertIn(" ".join(runtime.split()), " ".join(contents.split()))
 
     def test_manifest_matches_claude_plugin_schema_and_base_version(self) -> None:
         manifest = json.loads((CLAUDE_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -288,36 +232,9 @@ class ClaudeContractTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 1, result.stderr)
 
-    def test_execution_policy_is_copied_to_artifact(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        canonical = (PLUGIN_ROOT / "content" / "policies" / "execution-policy.json").read_bytes()
-        self.assertEqual(
-            (self.plugin_dir(artifact) / "assets" / "execution-policy.json").read_bytes(),
-            canonical,
-        )
-
     def test_validation_does_not_require_checked_in_generated_mirrors(self) -> None:
         self.assertEqual(validate_repository(ROOT), ())
-        self.assertFalse((CLAUDE_ROOT / "agents").exists())
         self.assertFalse((CLAUDE_ROOT / "skills").exists())
-
-    def test_validation_reports_malformed_canonical_closing(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "content" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        del spec["agents"]["review"]["closing"]
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("closing" in error for error in errors), errors)
-
-    def test_validation_rejects_wrong_agent_facet(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "claude" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        spec["agents"]["review"]["model"] = "haiku"
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("claude agent" in error for error in errors), errors)
 
     def test_validation_rejects_hooks_missing_pre_compact(self) -> None:
         root = self.copy_repository()

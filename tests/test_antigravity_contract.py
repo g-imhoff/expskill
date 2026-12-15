@@ -10,37 +10,14 @@ import unittest
 from pathlib import Path
 
 from scripts.build_antigravity_package import build_antigravity_package
-from scripts.render_antigravity import (
-    ANTIGRAVITY_READ_TOOLS,
-    ANTIGRAVITY_WRITE_TOOLS,
-    render_agents,
-    skill_inventory,
-)
-from scripts.validate import _parse_frontmatter, _parse_overlay_frontmatter, validate_repository
+from scripts.render_opencode import skill_inventory
+from scripts.validate import _parse_frontmatter, validate_repository
 from tests.build_cache import shared_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
 ANTIGRAVITY_ROOT = PLUGIN_ROOT / "antigravity"
-AGENTS = (
-    "explorer",
-    "planner",
-    "designer",
-    "implementer",
-    "test-engineer",
-    "review",
-    "spec",
-)
-FACETS = {
-    "designer": ("inherit", "sandbox", ANTIGRAVITY_WRITE_TOOLS),
-    "explorer": ("inherit", "sandbox", ANTIGRAVITY_READ_TOOLS),
-    "implementer": ("inherit", "sandbox", ANTIGRAVITY_WRITE_TOOLS),
-    "planner": ("inherit", "sandbox", ANTIGRAVITY_READ_TOOLS),
-    "review": ("pro", "sandbox", ANTIGRAVITY_READ_TOOLS),
-    "spec": ("pro", "sandbox", ANTIGRAVITY_READ_TOOLS),
-    "test-engineer": ("inherit", "sandbox", ANTIGRAVITY_READ_TOOLS),
-}
 
 
 class AntigravityContractTests(unittest.TestCase):
@@ -100,36 +77,6 @@ class AntigravityContractTests(unittest.TestCase):
                 self.assertEqual(errors, [])
                 assert frontmatter is not None
                 self.assertEqual(frontmatter.get("name"), name)
-
-    def test_every_agent_matches_pure_renderer_and_canonical_profile(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        self.assertEqual(set(rendered), set(AGENTS))
-        content = json.loads((PLUGIN_ROOT / "content" / "agents.json").read_text(encoding="utf-8"))
-        runtime = json.loads((ANTIGRAVITY_ROOT / "agents.json").read_text(encoding="utf-8"))["runtime_paragraph"]
-        for name in AGENTS:
-            with self.subTest(agent=name):
-                contents = (artifact / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertEqual(contents, rendered[name])
-                errors: list[str] = []
-                parsed = _parse_overlay_frontmatter(contents, f"agent {name}", errors)
-                self.assertEqual(errors, [])
-                assert parsed is not None
-                scalars, mappings, _block = parsed
-                model, policy, tools = FACETS[name]
-                self.assertEqual(scalars.get("name"), name)
-                self.assertEqual(scalars.get("model"), model)
-                self.assertEqual(scalars.get("mainAgent"), "false")
-                self.assertEqual(scalars.get("subagent"), "true")
-                self.assertEqual(scalars.get("commandExecutionPolicy"), policy)
-                self.assertEqual(mappings, {"tools"})
-                for tool in tools:
-                    self.assertIn(f"\n  - {tool}\n", contents)
-                self.assertIn(content["agents"][name]["description"], contents)
-                self.assertIn(content["agents"][name]["closing"], contents)
-                canonical_body = (PLUGIN_ROOT / "content" / "agents" / f"{name}.md").read_text(encoding="utf-8").strip()
-                self.assertIn(canonical_body, contents)
-                self.assertIn(" ".join(runtime.split()), " ".join(contents.split()))
 
     def test_manifest_matches_antigravity_plugin_schema_and_base_version(self) -> None:
         manifest = json.loads((ANTIGRAVITY_ROOT / "plugin.json").read_text(encoding="utf-8"))
@@ -232,27 +179,9 @@ class AntigravityContractTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 1, result.stderr)
 
-    def test_execution_policy_is_copied_to_artifact(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        canonical = (PLUGIN_ROOT / "content" / "policies" / "execution-policy.json").read_bytes()
-        self.assertEqual(
-            (artifact / "assets" / "execution-policy.json").read_bytes(),
-            canonical,
-        )
-
     def test_validation_does_not_require_checked_in_generated_mirrors(self) -> None:
         self.assertEqual(validate_repository(ROOT), ())
-        self.assertFalse((ANTIGRAVITY_ROOT / "agents").exists())
         self.assertFalse((ANTIGRAVITY_ROOT / "skills").exists())
-
-    def test_validation_rejects_wrong_agent_facet(self) -> None:
-        root = self.copy_repository()
-        overlay = root / "plugins" / "expskill" / "antigravity" / "agents.json"
-        spec = json.loads(overlay.read_text(encoding="utf-8"))
-        spec["agents"]["review"]["model"] = "flash"
-        overlay.write_text(json.dumps(spec), encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(any("antigravity agent" in error for error in errors), errors)
 
     def test_validation_rejects_hooks_missing_session_start(self) -> None:
         root = self.copy_repository()

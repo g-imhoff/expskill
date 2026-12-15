@@ -1,9 +1,9 @@
 """Build a self-contained Claude Code marketplace from canonical content.
 
 The checked-in Claude directory contains only platform-owned source (the
-manifest template, the agent overlay, and the hook sources). This builder
-stages an installable marketplace in an explicit output directory: the plugin
-under ``plugins/expskill`` plus the marketplace manifest. It materializes the
+manifest template and the hook sources). This builder stages an installable
+marketplace in an explicit output directory: the plugin under
+``plugins/expskill`` plus the marketplace manifest. It materializes the
 universal source assets as regular files, never follows symlink inputs, and
 never emits generated output inside the tracked source package.
 
@@ -38,21 +38,17 @@ from typing import Iterable
 sys.dont_write_bytecode = True
 
 try:
-    from scripts.render_claude import RenderError, render_all
     from scripts.artifact_contract import (
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
         ARTIFACT_MTIME,
-        CLAUDE_PROVENANCE_SCHEMA_VERSION,
         claude_provenance,
     )
 except ModuleNotFoundError:
-    from render_claude import RenderError, render_all
     from artifact_contract import (
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
         ARTIFACT_MTIME,
-        CLAUDE_PROVENANCE_SCHEMA_VERSION,
         claude_provenance,
     )
 
@@ -63,14 +59,10 @@ PLUGIN_CATEGORY = "Developer Tools"
 PYTHON_CACHE_SUFFIXES = {".pyc", ".pyo"}
 CLAUDE_HOOK_FILES = ("hooks.json", "inject_authoring.py", "inject_unslop.py")
 CLAUDE_POLICY_ASSETS = {
-    Path("content/policies/execution-policy.json"): Path("assets/execution-policy.json"),
     Path("content/policies/skills.json"): Path("assets/skill-policies.json"),
     Path("content/policies/unslop-runtime.json"): Path("assets/unslop-runtime.json"),
     Path("content/policies/authoring-runtime.json"): Path("assets/authoring-runtime.json"),
 }
-
-
-PYTHON_CACHE_SUFFIXES = {".pyc", ".pyo"}
 
 
 class BuildError(RuntimeError):
@@ -168,18 +160,6 @@ def _bound_output_path(value: Path | str) -> Path:
     if not output.name:
         raise BuildError("descriptor-bound output must name one child directory")
     return output
-
-
-def _root(repo_root: Path | str | None) -> Path:
-    """Compatibility alias for the hardened repository root resolver."""
-
-    return _resolve_root(repo_root)
-
-
-def _output(output_dir: Path | str) -> Path:
-    """Compatibility alias for the hardened output normalizer."""
-
-    return _output_path(output_dir)
 
 
 def _validate_output_target(
@@ -376,9 +356,9 @@ def _copy_plugin_manifest(source_root: Path, plugin: Path) -> dict[str, object]:
         raise BuildError(f"Claude bridge manifest is invalid: {error}") from error
     if not isinstance(manifest, dict):
         raise BuildError("Claude bridge manifest must contain an object")
-    # Claude auto-discovers agents/, skills/, and hooks/hooks.json from the
-    # default layout, so the checked-in manifest is already package-ready and
-    # is copied verbatim.
+    # Claude auto-discovers skills/ and hooks/hooks.json from the default
+    # layout, so the checked-in manifest is already package-ready and is
+    # copied verbatim.
     payload = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     target = plugin / ".claude-plugin" / "plugin.json"
     binding = _staging_binding_for(target)
@@ -405,10 +385,9 @@ def _copy_plugin_manifest(source_root: Path, plugin: Path) -> dict[str, object]:
 def _validate_platform_source(source_root: Path) -> None:
     """Require the exact checked-in Claude platform source roster.
 
-    Generated Claude documents belong in the private build artifact.  An
-    extra checked-in entry (for example an ``agents`` or ``skills`` mirror)
-    is therefore an input defect rather than something the builder may
-    silently ignore.
+    Copied assets belong in the private build artifact.  An extra checked-in
+    entry (for example a ``skills`` mirror) is therefore an input defect
+    rather than something the builder may silently ignore.
     """
 
     _ensure_regular_directory(source_root, "Claude platform source")
@@ -416,7 +395,7 @@ def _validate_platform_source(source_root: Path) -> None:
         entries = {entry.name: entry for entry in source_root.iterdir()}
     except OSError as error:
         raise BuildError(f"Claude platform source could not be listed: {error}") from error
-    expected = {".claude-plugin", "agents.json", "hooks"}
+    expected = {".claude-plugin", "hooks"}
     unexpected = sorted(set(entries) - expected)
     missing = sorted(expected - set(entries))
     if unexpected or missing:
@@ -452,16 +431,10 @@ def _validate_platform_source(source_root: Path) -> None:
         )
     for name in ("hooks.json", "inject_authoring.py", "inject_unslop.py"):
         _ensure_regular_file(hooks_dir / name, f"Claude hook source {name!r}")
-    _ensure_regular_file(source_root / "agents.json", "Claude agent overlay")
 
 
 def _copy_canonical_source(canonical_root: Path, platform_root: Path, plugin: Path) -> None:
     _copy_tree(canonical_root / "content" / "skills", plugin / "skills", "canonical skills")
-    _copy_tree(
-        canonical_root / "content" / "scripts",
-        plugin / "scripts",
-        "canonical shared scripts",
-    )
     _copy_tree(platform_root / "hooks", plugin / "hooks", "Claude hooks")
     _copy_tree(
         canonical_root / "content" / "third-party",
@@ -494,22 +467,17 @@ def _provenance_sources(root: Path) -> list[tuple[str, Path]]:
 
     for tree, label in (
         (canonical_root / "content" / "skills", "canonical skills"),
-        (canonical_root / "content" / "agents", "canonical agent bodies"),
-        (canonical_root / "content" / "scripts", "canonical shared scripts"),
         (canonical_root / "content" / "policies", "canonical policies"),
         (canonical_root / "content" / "third-party", "canonical third-party content"),
     ):
         for _relative, path in _iter_regular_files(tree, label):
             add_file(path)
-    add_file(canonical_root / "content" / "agents.json")
     add_file(platform_root / ".claude-plugin" / "plugin.json")
-    add_file(platform_root / "agents.json")
     for name in CLAUDE_HOOK_FILES:
         add_file(platform_root / "hooks" / name)
     for relative in (
         Path("scripts/artifact_contract.py"),
         Path("scripts/build_claude_package.py"),
-        Path("scripts/render_claude.py"),
     ):
         add_file(root / relative)
     return sorted(sources, key=lambda item: item[0])
@@ -537,9 +505,9 @@ def _discard_owned_directory(path: Path, expected: os.stat_result) -> None:
 def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
     """Copy all build inputs into one private, verified source snapshot.
 
-    Rendering, copying, and provenance hashing all consume this snapshot.  A
-    second inventory/digest pass over the live checkout detects edits during
-    snapshot creation and aborts before publishing an inconsistent artifact.
+    Copying and provenance hashing both consume this snapshot.  A second
+    inventory/digest pass over the live checkout detects edits during snapshot
+    creation and aborts before publishing an inconsistent artifact.
 
     The returned identity freezes the snapshot parent at creation so later
     cleanup can preserve a replacement instead of deleting it.
@@ -557,7 +525,7 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
             target.parent.mkdir(parents=True, exist_ok=True)
             # Read once and derive the digest from the exact bytes written to
             # the private snapshot.  A second read of the live path here could
-            # describe a different byte set than the one rendered below.
+            # describe a different byte set than the one copied below.
             contents = source.read_bytes()
             target.write_bytes(contents)
             # Hash exactly the bytes written above, without a second read of
@@ -573,41 +541,6 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
         raise
     assert snapshot_identity is not None
     return snapshot_root, snapshot_parent, snapshot_identity
-
-
-def _write_json(path: Path, payload: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _write_rendered(output_root: Path, rendered: dict[str, str]) -> list[Path]:
-    files: list[Path] = []
-    for relative, contents in sorted(rendered.items()):
-        target = output_root / relative
-        binding = _staging_binding_for(target)
-        if binding is not None:
-            output_binding, target_relative = binding
-            try:
-                _write_bytes_at(
-                    output_binding.staging_fd,
-                    target_relative,
-                    contents.encode("utf-8"),
-                )
-                metadata = _stat_at(output_binding.staging_fd, target_relative)
-            except OSError as error:
-                raise BuildError(f"rendered output cannot be written: {target}: {error}") from error
-            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(contents, encoding="utf-8")
-            if target.is_symlink() or not target.is_file():
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        files.append(target)
-    return files
 
 
 def _write_provenance(root: Path, output_root: Path) -> Path:
@@ -1243,10 +1176,6 @@ def _directory_inventory_with_errors(
     return matches, unobservable
 
 
-def _directory_names_with_identity(parent_fd: int, expected: tuple[int, int]) -> list[str]:
-    return _directory_inventory_with_errors(parent_fd, expected)[0]
-
-
 _RECLAIM_ATTEMPTS = 8
 
 
@@ -1705,13 +1634,9 @@ def build_claude_package(
     _reject_symlink_components(platform_root, "Claude platform source")
     for relative in (
         Path("content") / "skills",
-        Path("content") / "agents",
-        Path("content") / "agents.json",
-        Path("content") / "scripts",
         Path("content") / "policies",
         Path("content") / "third-party",
         Path("claude") / ".claude-plugin" / "plugin.json",
-        Path("claude") / "agents.json",
         Path("claude") / "hooks" / "hooks.json",
         Path("claude") / "hooks" / "inject_authoring.py",
         Path("claude") / "hooks" / "inject_unslop.py",
@@ -1724,9 +1649,7 @@ def build_claude_package(
     # Validate the complete set of source trees before staging so a stray
     # symlink cannot hide in an un-copied input directory.
     list(_iter_regular_files(platform_root, "Claude platform source"))
-    list(_iter_regular_files(canonical_root / "content" / "agents", "canonical agent bodies"))
     list(_iter_regular_files(canonical_root / "content" / "skills", "canonical skills"))
-    list(_iter_regular_files(canonical_root / "content" / "scripts", "canonical shared scripts"))
     list(_iter_regular_files(canonical_root / "content" / "policies", "canonical policies"))
     list(_iter_regular_files(canonical_root / "content" / "third-party", "canonical third-party content"))
     try:
@@ -1802,27 +1725,21 @@ def build_claude_package(
     try:
         snapshot_root, snapshot_parent, snapshot_identity = _snapshot_sources(root)
         # Revalidate the live inventory at the handoff from snapshot capture to
-        # rendering.  Later edits during rendering are intentionally harmless:
-        # every copied/rendered byte and provenance digest still comes solely
-        # from the accepted private snapshot.
+        # copying.  Later edits during copying are intentionally harmless:
+        # every copied byte and provenance digest still comes solely from the
+        # accepted private snapshot.
         _verify_live_sources_against_snapshot(root, snapshot_root)
         snapshot_canonical = snapshot_root / "plugins" / "expskill"
         snapshot_platform = snapshot_canonical / "claude"
         plugin = staging / "plugins" / PLUGIN_NAME
         manifest = _copy_plugin_manifest(snapshot_platform, plugin)
         _copy_canonical_source(snapshot_canonical, snapshot_platform, plugin)
-        try:
-            rendered = render_all(snapshot_root)
-        except RenderError as error:
-            raise BuildError(str(error)) from error
-        _write_rendered(plugin, rendered)
         _write_marketplace_manifest(manifest, staging)
         _write_provenance(snapshot_root, plugin)
         _normalize_artifact_modes(staging)
-        # Rendering, copying, and provenance generation may execute arbitrary
-        # source readers.  Revalidate the complete live source inventory at
-        # the publication handoff so a mutation during render cannot publish a
-        # candidate that no longer corresponds to the checkout.
+        # Revalidate the complete live source inventory at the publication
+        # handoff so a mutation during the build cannot publish a candidate
+        # that no longer corresponds to the checkout.
         _verify_live_sources_against_snapshot(root, snapshot_root)
         _fsync_tree_at(binding.staging_fd)
         _replace_output(staging, output)
@@ -1830,8 +1747,8 @@ def build_claude_package(
         try:
             _cleanup_staging(staging, staging_parent, staging_prefix, staging_identity)
         except BaseException:
-            # Compensation is best effort and must not mask a render, source,
-            # or publication fault of any exception class.
+            # Compensation is best effort and must not mask a source or
+            # publication fault of any exception class.
             pass
         raise
     finally:

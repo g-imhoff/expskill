@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
@@ -44,22 +43,11 @@ class AuthoringRuntimeTests(unittest.TestCase):
         self.assertTrue(policy["instructions"].strip())
         self.assertNotIn(RULE, UNSLOP_SKILL.read_text())
 
-    def test_packages_and_fresh_agent_profiles_carry_the_rule(self) -> None:
+    def test_packages_carry_the_rule(self) -> None:
         for host in ("codex", "opencode", "hermes", "antigravity"):
             with self.subTest(host=host):
                 package = shared_artifact(host)
                 self.assertEqual((package / "assets/authoring-runtime.json").read_bytes(), POLICY.read_bytes())
-                profiles = list((package / "agents").iterdir())
-                self.assertEqual(len(profiles), 7)
-                for profile in profiles:
-                    instructions = profile.read_text()
-                    if host == "codex":
-                        instructions = tomllib.loads(instructions)["developer_instructions"]
-                    self.assertIn(RULE, instructions, profile.name)
-                if host == "opencode":
-                    catalog = json.loads((package / "catalog.json").read_text())
-                    for name, agent in catalog["agents"].items():
-                        self.assertIn(RULE, agent["prompt"], name)
 
     def test_codex_injects_the_rule_for_every_session_start_source(self) -> None:
         package = shared_artifact("codex")
@@ -176,7 +164,7 @@ assert.ok(reminder.context.join("\n").includes(rule));
         self.assertTrue(loaded.startswith(unslop["scope"]))
         self.assertEqual(" ".join(loaded.split()), _unslop_expected())
         self.assertTrue(all(len(text) <= 4000 for text, _ in sections.values()))
-        self.assertEqual(len(skills), 17)
+        self.assertEqual(len(skills), 6)
         self.assertTrue(all(path.is_file() for path in skills.values()))
 
     def test_hermes_native_loader_and_core_preserve_the_section(self) -> None:
@@ -184,7 +172,7 @@ assert.ok(reminder.context.join("\n").includes(rule));
         if runtime is None:
             self.skipTest("Hermes runtime is not installed")
         python, runtime_root = runtime
-        package = shared_artifact("hermes")
+        package = checkout_copy(shared_artifact("hermes"), self)
         script = '''
 import json, sys
 from pathlib import Path
@@ -200,7 +188,7 @@ assert not manifest.portable
 manager._load_plugin(manifest)
 loaded = manager.list_plugins()
 assert loaded[0]["enabled"], loaded
-assert len(manager.list_plugin_skills("expskill")) == 17
+assert len(manager.list_plugin_skills("expskill")) == 6
 rendered = manager.render_system_prompt_sections({})
 assert rendered[0].content == sys.argv[3]
 loaded = "\\n\\n".join(item.content for item in rendered[1:])

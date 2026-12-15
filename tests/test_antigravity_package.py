@@ -12,12 +12,11 @@ from pathlib import Path
 
 from scripts.artifact_contract import ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION
 from scripts.build_antigravity_package import BuildError, build_antigravity_package
-from scripts.render_antigravity import render_agents, skill_inventory
+from scripts.render_opencode import skill_inventory
 from tests.build_cache import shared_artifact
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_ROOT = ROOT / "plugins" / "expskill"
 
 
 def agy_cli() -> Path | None:
@@ -91,7 +90,7 @@ class AntigravityPackageTests(unittest.TestCase):
                 root,
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".testbin"),
             )
-            (root / "plugins" / "expskill" / "antigravity" / "agents").mkdir()
+            (root / "plugins" / "expskill" / "antigravity" / "skills").mkdir()
             artifact = Path(temporary) / "artifact"
             with self.assertRaisesRegex(BuildError, "roster is invalid"):
                 build_antigravity_package(root, artifact)
@@ -115,23 +114,7 @@ class AntigravityPackageTests(unittest.TestCase):
         names = skill_inventory(ROOT)
         skills = artifact / "skills"
         self.assertEqual(sorted(path.name for path in skills.iterdir()), list(names))
-        self.assertEqual(len(names), 17)
-
-    def test_agents_match_pure_renderer(self) -> None:
-        _temporary, artifact = self.build_artifact(ROOT)
-        rendered = render_agents(ROOT)
-        agents = artifact / "agents"
-        actual = {
-            path.name
-            for path in agents.iterdir()
-            if path.is_file() and not path.is_symlink()
-        }
-        self.assertEqual(actual, {f"{name}.md" for name in rendered})
-        for name, contents in rendered.items():
-            with self.subTest(agent=name):
-                self.assertEqual(
-                    (agents / f"{name}.md").read_text(encoding="utf-8"), contents
-                )
+        self.assertEqual(len(names), 6)
 
     def test_built_plugin_passes_antigravity_validation_and_isolated_install(self) -> None:
         cli = agy_cli()
@@ -147,8 +130,7 @@ class AntigravityPackageTests(unittest.TestCase):
         self.assertEqual(validate_result.returncode, 0, validate_result.stdout + validate_result.stderr)
         report = json.loads(validate_result.stdout)
         self.assertEqual(report["name"], "expskill")
-        self.assertEqual(report["components"]["skills"], 17)
-        self.assertEqual(report["components"]["agents"], 7)
+        self.assertEqual(report["components"]["skills"], 6)
         self.assertEqual(report["components"]["hooks"], 1)
         errors = [item for item in report.get("findings", []) if item.get("severity") == "error"]
         self.assertEqual(errors, [], report)
@@ -174,8 +156,7 @@ class AntigravityPackageTests(unittest.TestCase):
             plugins = json.loads(list_result.stdout)
             entry = next(item for item in plugins if item.get("name") == "expskill")
             self.assertTrue(entry["enabled"])
-            self.assertEqual(len(entry["skills"]), 17)
-            self.assertEqual(len(entry["agents"]), 7)
+            self.assertEqual(len(entry["skills"]), 6)
             self.assertEqual(entry["hooks"], ["expskill-runtime"])
 
 

@@ -1,10 +1,11 @@
 """Build a deterministic, self-contained Hermes ``expskill`` package.
 
 The checked-in Hermes directory contains only platform-owned source
-(``plugin.json`` and ``agents.json``).  This builder stages the publishable
-Agent Plugins v1 package in an explicit output directory and materializes
-the universal source assets as regular files.  It never follows symlink
-inputs and never emits generated output inside the tracked source package.
+(``plugin.json``, ``plugin.yaml`` and ``__init__.py``).  This builder stages
+the publishable Agent Plugins v1 package in an explicit output directory and
+materializes the universal source assets as regular files.  It never follows
+symlink inputs and never emits generated output inside the tracked source
+package.
 
 Install the built package with the Hermes CLI::
 
@@ -18,7 +19,6 @@ import argparse
 import ctypes
 import errno
 import hashlib
-import json
 import os
 import shutil
 import stat
@@ -35,7 +35,6 @@ from typing import Iterable
 sys.dont_write_bytecode = True
 
 try:
-    from scripts.render_hermes import RenderError, render_all
     from scripts.artifact_contract import (
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
@@ -47,11 +46,9 @@ try:
         COPY_TREES,
         COPY_TREE_OUTPUTS,
         HERMES_PLATFORM_FILES,
-        HERMES_PROVENANCE_SCHEMA_VERSION,
         hermes_provenance,
     )
 except ModuleNotFoundError:
-    from render_hermes import RenderError, render_all
     from artifact_contract import (
         ARTIFACT_DIRECTORY_MODE,
         ARTIFACT_FILE_MODE,
@@ -63,7 +60,6 @@ except ModuleNotFoundError:
         COPY_TREES,
         COPY_TREE_OUTPUTS,
         HERMES_PLATFORM_FILES,
-        HERMES_PROVENANCE_SCHEMA_VERSION,
         hermes_provenance,
     )
 
@@ -365,7 +361,7 @@ def _validate_platform_source(source_root: Path) -> None:
     """Require the exact checked-in platform source roster.
 
     Generated Hermes documents belong in the private build artifact.  An
-    extra top-level file (for example a checked-in ``agents`` directory or
+    extra top-level file (for example a checked-in ``skills`` directory or
     ``provenance.json``) is therefore an input defect rather than something
     the builder may silently ignore.
     """
@@ -439,15 +435,9 @@ def _provenance_sources(root: Path) -> list[tuple[str, Path]]:
         add_file(path)
     for name in HERMES_PLATFORM_FILES:
         add_file(platform_root / name)
-    add_file(canonical_root / "content" / "agents.json")
-    for _relative, path in _iter_regular_files(
-        canonical_root / "content" / "agents", "canonical agent bodies"
-    ):
-        add_file(path)
     for relative in (
         Path("scripts/artifact_contract.py"),
         Path("scripts/build_hermes_package.py"),
-        Path("scripts/render_hermes.py"),
     ):
         add_file(root / relative)
     return sorted(sources, key=lambda item: item[0])
@@ -475,9 +465,9 @@ def _discard_owned_directory(path: Path, expected: os.stat_result) -> None:
 def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
     """Copy all build inputs into one private, verified source snapshot.
 
-    Rendering, copying, and provenance hashing all consume this snapshot.  A
-    second inventory/digest pass over the live checkout detects edits during
-    snapshot creation and aborts before publishing an inconsistent artifact.
+    Copying and provenance hashing both consume this snapshot.  A second
+    inventory/digest pass over the live checkout detects edits during snapshot
+    creation and aborts before publishing an inconsistent artifact.
 
     The returned identity freezes the snapshot parent at creation so later
     cleanup can preserve a replacement instead of deleting it.
@@ -495,7 +485,7 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
             target.parent.mkdir(parents=True, exist_ok=True)
             # Read once and derive the digest from the exact bytes written to
             # the private snapshot.  A second read of the live path here could
-            # describe a different byte set than the one rendered below.
+            # describe a different byte set than the one copied below.
             contents = source.read_bytes()
             target.write_bytes(contents)
             # Hash exactly the bytes written above, without a second read of
@@ -511,41 +501,6 @@ def _snapshot_sources(root: Path) -> tuple[Path, Path, os.stat_result]:
         raise
     assert snapshot_identity is not None
     return snapshot_root, snapshot_parent, snapshot_identity
-
-
-def _write_json(path: Path, payload: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _write_rendered(output_root: Path, rendered: dict[str, str]) -> list[Path]:
-    files: list[Path] = []
-    for relative, contents in sorted(rendered.items()):
-        target = output_root / relative
-        binding = _staging_binding_for(target)
-        if binding is not None:
-            output_binding, target_relative = binding
-            try:
-                _write_bytes_at(
-                    output_binding.staging_fd,
-                    target_relative,
-                    contents.encode("utf-8"),
-                )
-                metadata = _stat_at(output_binding.staging_fd, target_relative)
-            except OSError as error:
-                raise BuildError(f"rendered output cannot be written: {target}: {error}") from error
-            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(contents, encoding="utf-8")
-            if target.is_symlink() or not target.is_file():
-                raise BuildError(f"rendered output is not a regular file: {target}")
-        files.append(target)
-    return files
 
 
 def _write_provenance(root: Path, output_root: Path) -> Path:
@@ -1181,10 +1136,6 @@ def _directory_inventory_with_errors(
     return matches, unobservable
 
 
-def _directory_names_with_identity(parent_fd: int, expected: tuple[int, int]) -> list[str]:
-    return _directory_inventory_with_errors(parent_fd, expected)[0]
-
-
 _RECLAIM_ATTEMPTS = 8
 
 
@@ -1593,8 +1544,6 @@ def build_hermes_package(
         *COPY_TREES,
         *COPY_FILES,
         COPY_LICENSES,
-        Path("content") / "agents",
-        Path("hermes") / "agents.json",
         Path("hermes") / "plugin.json",
     ):
         source = canonical_root / relative
@@ -1605,7 +1554,6 @@ def build_hermes_package(
     # Validate the complete set of source trees before staging so a stray
     # symlink cannot hide in an un-copied input directory.
     list(_iter_regular_files(platform_root, "Hermes platform source"))
-    list(_iter_regular_files(canonical_root / "content" / "agents", "canonical agent bodies"))
     list(_iter_regular_files(canonical_root / "content" / "skills", "canonical skills"))
     try:
         canonical_root_resolved = canonical_root.resolve(strict=True)
@@ -1680,25 +1628,18 @@ def build_hermes_package(
     try:
         snapshot_root, snapshot_parent, snapshot_identity = _snapshot_sources(root)
         # Revalidate the live inventory at the handoff from snapshot capture to
-        # rendering.  Later edits during rendering are intentionally harmless:
-        # every copied/rendered byte and provenance digest still comes solely
-        # from the accepted private snapshot.
+        # copying.  Every copied byte and provenance digest comes solely from
+        # the accepted private snapshot.
         _verify_live_sources_against_snapshot(root, snapshot_root)
         snapshot_canonical = snapshot_root / "plugins" / "expskill"
         snapshot_platform = snapshot_canonical / "hermes"
         _copy_platform_source(snapshot_platform, staging)
         _copy_canonical_source(snapshot_canonical, staging)
-        try:
-            rendered = render_all(snapshot_root)
-        except RenderError as error:
-            raise BuildError(str(error)) from error
-        _write_rendered(staging, rendered)
         _write_provenance(snapshot_root, staging)
         _normalize_artifact_modes(staging)
-        # Rendering, copying, and provenance generation may execute arbitrary
-        # source readers.  Revalidate the complete live source inventory at
-        # the publication handoff so a mutation during render cannot publish a
-        # candidate that no longer corresponds to the checkout.
+        # Revalidate the complete live source inventory at the publication
+        # handoff so a mutation during the build cannot publish a candidate
+        # that no longer corresponds to the checkout.
         _verify_live_sources_against_snapshot(root, snapshot_root)
         _fsync_tree_at(binding.staging_fd)
         _replace_output(staging, output)
@@ -1706,8 +1647,8 @@ def build_hermes_package(
         try:
             _cleanup_staging(staging, staging_parent, staging_prefix, staging_identity)
         except BaseException:
-            # Compensation is best effort and must not mask a render, source,
-            # or publication fault of any exception class.
+            # Compensation is best effort and must not mask a source or
+            # publication fault of any exception class.
             pass
         raise
     finally:

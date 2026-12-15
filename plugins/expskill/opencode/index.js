@@ -3,10 +3,8 @@ import path from "node:path";
 import { types as utilTypes } from "node:util";
 import { fileURLToPath } from "node:url";
 
-export { ExecutionPolicyPlugin } from "./plugins/execution-policy.js";
 export { UnslopPlugin } from "./plugins/unslop.js";
 
-import { ExecutionPolicyPlugin } from "./plugins/execution-policy.js";
 import { UnslopPlugin } from "./plugins/unslop.js";
 import { AuthoringPlugin, authoringBlock } from "./plugins/authoring.js";
 
@@ -16,47 +14,17 @@ const SKILLS_PATH = path.join(PACKAGE_ROOT, "skills");
 const CATALOG_SCHEMA_VERSION = "opencode-runtime.v1";
 const REQUIRED_COMMANDS = [
   "autonomous-run",
-  "brainstorm",
-  "correct",
-  "deep-research",
-  "design",
   "grill-me",
-  "implement",
-  "plan",
-  "review",
+  "proposals",
   "roast",
   "roast-loop",
-  "setup-design",
-  "setup-test",
-  "skill-builder",
-  "test",
   "unslop",
-  "use-expskill",
-];
-const REQUIRED_AGENTS = [
-  "designer",
-  "explorer",
-  "implementer",
-  "planner",
-  "review",
-  "spec",
-  "test-engineer",
 ];
 
-const CATALOG_KEYS = ["agents", "commands", "schema_version"];
+const CATALOG_KEYS = ["commands", "schema_version"];
 const COMMAND_KEYS = ["description", "template"];
 const DESCRIPTION_MAX_LENGTH = 160;
-const AGENT_KEYS = [
-  "description",
-  "mode",
-  "model",
-  "permission",
-  "prompt",
-  "reasoningEffort",
-];
-const AGENT_KEYS_WITH_TEMPERATURE = [...AGENT_KEYS, "temperature"];
 const UNSAFE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
-const PERMISSION_DECISIONS = new Set(["allow", "ask", "deny"]);
 const hasOwn = (value, name) => Object.prototype.hasOwnProperty.call(value, name);
 
 function isProxy(value) {
@@ -131,31 +99,6 @@ function nonEmptyString(value, label) {
   }
 }
 
-function validatePermission(value, label, seen = new Set()) {
-  if (!isPlainObject(value) || seen.has(value)) {
-    throw new Error(`${label} must be a plain object`);
-  }
-  seen.add(value);
-  const entries = ownEnumerableDataEntries(value, label);
-  if (entries.length === 0) throw new Error(`${label} must be non-empty`);
-  for (const [name, descriptor] of entries) {
-    if (UNSAFE_NAMES.has(name)) {
-      throw new Error(`${label}.${name} has an unsafe name`);
-    }
-    const child = descriptor.value;
-    if (typeof child === "string") {
-      if (!PERMISSION_DECISIONS.has(child)) {
-        throw new Error(`${label}.${name} must be allow, ask, or deny`);
-      }
-    } else if (isPlainObject(child)) {
-      validatePermission(child, `${label}.${name}`, seen);
-    } else {
-      throw new Error(`${label}.${name} must be a string or plain object`);
-    }
-  }
-  seen.delete(value);
-}
-
 function validateCommand(name, value) {
   const entries = exactDataEntries(value, COMMAND_KEYS, `catalog.commands.${name}`);
   const fields = new Map(entries.map(([field, descriptor]) => [field, descriptor.value]));
@@ -166,27 +109,6 @@ function validateCommand(name, value) {
   nonEmptyString(fields.get("template"), `catalog.commands.${name}.template`);
 }
 
-function validateAgent(name, value) {
-  if (!isPlainObject(value)) throw new Error(`catalog.agents.${name} must be a plain object`);
-  const expected = hasOwn(value, "temperature") ? AGENT_KEYS_WITH_TEMPERATURE : AGENT_KEYS;
-  const exact = exactDataEntries(value, expected, `catalog.agents.${name}`);
-  const fields = new Map(exact.map(([field, descriptor]) => [field, descriptor.value]));
-  for (const field of ["description", "mode", "model", "reasoningEffort", "prompt"]) {
-    nonEmptyString(fields.get(field), `catalog.agents.${name}.${field}`);
-  }
-  if (fields.get("description").length > DESCRIPTION_MAX_LENGTH) {
-    throw new Error(`catalog.agents.${name}.description is too long`);
-  }
-  if (fields.get("mode") !== "subagent") {
-    throw new Error(`catalog.agents.${name}.mode must be subagent`);
-  }
-  validatePermission(fields.get("permission"), `catalog.agents.${name}.permission`);
-  if (fields.has("temperature") &&
-      (typeof fields.get("temperature") !== "number" || !Number.isFinite(fields.get("temperature")))) {
-    throw new Error(`catalog.agents.${name}.temperature must be a finite number`);
-  }
-}
-
 function validateCatalog(value) {
   const top = exactDataEntries(value, CATALOG_KEYS, "catalog");
   const fields = new Map(top.map(([field, descriptor]) => [field, descriptor.value]));
@@ -194,10 +116,8 @@ function validateCatalog(value) {
     throw new Error("invalid OpenCode runtime catalog schema");
   }
   const commandEntries = exactDataEntries(fields.get("commands"), REQUIRED_COMMANDS, "catalog.commands");
-  const agentEntries = exactDataEntries(fields.get("agents"), REQUIRED_AGENTS, "catalog.agents");
   for (const [name, descriptor] of commandEntries) validateCommand(name, descriptor.value);
-  for (const [name, descriptor] of agentEntries) validateAgent(name, descriptor.value);
-  return { commands: commandEntries, agents: agentEntries };
+  return { commands: commandEntries };
 }
 
 async function readCatalog() {
@@ -214,7 +134,7 @@ function validateRoot(config) {
   }
   ownEnumerableDataEntries(config, "config");
   const slots = new Map();
-  for (const name of ["command", "agent", "skills"]) {
+  for (const name of ["command", "skills"]) {
     let descriptor;
     try {
       descriptor = Object.getOwnPropertyDescriptor(config, name);
@@ -318,20 +238,12 @@ function defaultDataDescriptor(value) {
   };
 }
 
-function normalizeCatalogAgent(value) {
-  const runtime = structuredClone(value);
-  const { reasoningEffort } = runtime;
-  delete runtime.reasoningEffort;
-  runtime.options = { reasoningEffort };
-  return runtime;
-}
-
-function buildReplacement(userEntries, catalogEntries, clone = structuredClone) {
+function buildReplacement(userEntries, catalogEntries) {
   const replacement = {};
   for (const [name, descriptor] of userEntries) defineOwnData(replacement, name, descriptor);
   for (const [name, entry] of catalogEntries) {
     if (!hasOwn(replacement, name)) {
-      defineOwnData(replacement, name, defaultDataDescriptor(clone(entry.value)));
+      defineOwnData(replacement, name, defaultDataDescriptor(structuredClone(entry.value)));
     }
   }
   return replacement;
@@ -382,13 +294,9 @@ function prepareConfig(config, catalog) {
   const root = validateRoot(config);
   if (!root) return null;
   const commandSlot = root.slots.get("command");
-  const agentSlot = root.slots.get("agent");
   const skillsSlot = root.slots.get("skills");
   const commandEntries = commandSlot.descriptor
     ? validateUserContainer(commandSlot.value, "config.command")
-    : [];
-  const agentEntries = agentSlot.descriptor
-    ? validateUserContainer(agentSlot.value, "config.agent")
     : [];
   let skillsEntries = [];
   let paths = [];
@@ -401,7 +309,6 @@ function prepareConfig(config, catalog) {
     root,
     replacements: {
       command: buildReplacement(commandEntries, catalog.commands),
-      agent: buildReplacement(agentEntries, catalog.agents, normalizeCatalogAgent),
       skills: buildSkillsReplacement(skillsEntries, paths),
     },
   };
@@ -409,7 +316,7 @@ function prepareConfig(config, catalog) {
 
 function publishConfig(prepared) {
   const { config, slots } = prepared.root;
-  const names = ["command", "agent", "skills"];
+  const names = ["command", "skills"];
   const previous = new Map(names.map((name) => [name, slots.get(name).descriptor]));
   const published = [];
   try {
@@ -449,14 +356,12 @@ function addCatalog(config, catalog) {
 }
 
 export const ExpSkillPlugin = async (input, options) => {
-  const [unslop, executionPolicy, authoring] = await Promise.all([
+  const [unslop, authoring] = await Promise.all([
     UnslopPlugin(input, options),
-    ExecutionPolicyPlugin(input, options),
     AuthoringPlugin(input, options),
   ]);
   return {
     ...unslop,
-    ...executionPolicy,
     "experimental.chat.system.transform": async (input, output) => {
       await authoring["experimental.chat.system.transform"](input, output);
       await unslop["experimental.chat.system.transform"](input, output);
@@ -476,7 +381,6 @@ export const ExpSkillPlugin = async (input, options) => {
   };
 };
 
-const V2_TASK_TOOLS = new Set(["task", "subagent"]);
 const V2_UNSLPO_LIMIT = 5000;
 const V2_UNSLPO_OPEN = "<unslop-scope>";
 const V2_UNSLPO_CLOSE = "</unslop-scope>";
@@ -501,11 +405,7 @@ function v2PackagePaths() {
     path.join(PACKAGE_ROOT, "assets", "unslop-runtime.json"),
     path.join(PACKAGE_ROOT, "..", "content", "policies", "unslop-runtime.json"),
   ];
-  const execPolicyCandidates = [
-    path.join(PACKAGE_ROOT, "assets", "execution-policy.json"),
-    path.join(PACKAGE_ROOT, "..", "content", "policies", "execution-policy.json"),
-  ];
-  return { skillCandidates, policyCandidates, execPolicyCandidates };
+  return { skillCandidates, policyCandidates };
 }
 
 const SKILL_FILE = "SKILL.md";
@@ -565,26 +465,6 @@ async function v2AllSkills() {
   throw new Error("expskill skills unavailable");
 }
 
-async function v2UnslopSkill() {
-  const { skillCandidates } = v2PackagePaths();
-  for (const candidate of skillCandidates) {
-    let contents;
-    try {
-      contents = await readFile(candidate, "utf8");
-    } catch {
-      continue;
-    }
-    const lines = contents.split("\n");
-    const end = lines.indexOf("---", 1);
-    if (lines[0] !== "---" || end < 0) throw new Error("unslop skill frontmatter missing");
-    const description = lines.slice(1, end).find(line => line.startsWith("description: "))?.slice(13).trim();
-    const content = lines.slice(end + 1).join("\n").trim();
-    if (!description || !content) throw new Error("unslop skill content missing");
-    return { id: "expskill:unslop", name: "unslop", description, path: candidate, content };
-  }
-  throw new Error("unslop skill unavailable");
-}
-
 function v2RuntimePolicy(contents) {
   const payload = JSON.parse(contents);
   const keys = Object.keys(payload).sort();
@@ -628,29 +508,6 @@ function v2PushSystem(systems, block) {
     return;
   }
   systems.push({ type: "text", text: block });
-}
-
-function v2ExtractToolCall(event) {
-  const tool = event?.tool ?? event?.input?.tool ?? event?.name ?? null;
-  const args = event?.args ?? event?.input?.args ?? event?.output?.args ?? event?.payload?.args ?? {};
-  const sessionID = event?.sessionID ?? event?.input?.sessionID ?? event?.sessionId ?? null;
-  const callID = event?.callID ?? event?.input?.callID ?? event?.callId ?? null;
-  return { tool, args, sessionID, callID };
-}
-
-function v2RequestedAgent(args) {
-  if (args && typeof args === "object") {
-    return args.subagent_type ?? args.agent ?? args.subagentType ?? null;
-  }
-  return null;
-}
-
-const EXPSKILL_AGENT_NAMES = new Set(REQUIRED_AGENTS);
-const LEGACY_AGENT_PREFIX = "expskill-";
-function v2IsExpSkillAgent(value) {
-  if (typeof value !== "string" || value.length === 0) return false;
-  if (EXPSKILL_AGENT_NAMES.has(value)) return true;
-  return value.startsWith(LEGACY_AGENT_PREFIX) && value.length > LEGACY_AGENT_PREFIX.length;
 }
 
 const ExpSkillSetup = async (ctx) => {
@@ -775,47 +632,6 @@ const ExpSkillSetup = async (ctx) => {
       }
     } catch {
       // session hooks are best-effort
-    }
-
-    try {
-      let policyHooks = null;
-      try {
-        policyHooks = await ExecutionPolicyPlugin({});
-      } catch {
-        policyHooks = null;
-      }
-      if (ctx?.tool?.hook && policyHooks) {
-        const before = policyHooks["tool.execute.before"];
-        const after = policyHooks["tool.execute.after"];
-        await ctx.tool.hook("execute.before", async (event) => {
-          try {
-            const { tool, args, sessionID, callID } = v2ExtractToolCall(event);
-            const agent = v2RequestedAgent(args);
-            const callsTask = tool === null || tool === undefined || V2_TASK_TOOLS.has(tool) || agent !== null;
-            if (!callsTask) return;
-            if (!v2IsExpSkillAgent(agent)) return;
-            if (typeof sessionID !== "string" || sessionID.length === 0 ||
-                typeof callID !== "string" || callID.length === 0) {
-              return;
-            }
-            await before({ tool: "task", sessionID, callID }, { args });
-          } catch (error) {
-            throw error;
-          }
-        });
-        await ctx.tool.hook("execute.after", async (event) => {
-          try {
-            const { tool, args, sessionID, callID } = v2ExtractToolCall(event);
-            if (!V2_TASK_TOOLS.has(tool) && tool !== null && tool !== undefined) return;
-            if (typeof sessionID !== "string" || typeof callID !== "string") return;
-            await after({ tool: tool ?? "task", sessionID, callID, args }, {});
-          } catch {
-            return;
-          }
-        });
-      }
-    } catch {
-      // tool hooks are best-effort
     }
   } catch {
     return;

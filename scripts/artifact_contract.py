@@ -18,11 +18,11 @@ CODEX_PROVENANCE_SCHEMA_VERSION = "codex-provenance.v1"
 CLAUDE_PROVENANCE_SCHEMA_VERSION = "claude-provenance.v1"
 HERMES_PROVENANCE_SCHEMA_VERSION = "hermes-provenance.v1"
 ANTIGRAVITY_PROVENANCE_SCHEMA_VERSION = "antigravity-provenance.v1"
-PLATFORM_FILES = ("agents.json", "package.json", "README.md", "LICENSE", "index.js")
-PLATFORM_SOURCE_FILES = ("agents.json", "package.json", "LICENSE", "index.js")
+PLATFORM_FILES = ("package.json", "README.md", "LICENSE", "index.js")
+PLATFORM_SOURCE_FILES = ("package.json", "LICENSE", "index.js")
 PLATFORM_PLUGIN_DIRECTORY = "plugins"
-PLATFORM_PLUGIN_FILES = ("authoring.js", "execution-policy.js", "unslop-v2.ts", "unslop.js")
-HERMES_PLATFORM_FILES = ("plugin.json", "agents.json", "plugin.yaml", "__init__.py")
+PLATFORM_PLUGIN_FILES = ("authoring.js", "unslop-v2.ts", "unslop.js")
+HERMES_PLATFORM_FILES = ("plugin.json", "plugin.yaml", "__init__.py")
 ANTIGRAVITY_PLATFORM_FILES = ("plugin.json", "hooks.json")
 ANTIGRAVITY_HOOK_SCRIPTS = ("inject_authoring.py", "inject_unslop.py")
 ANTIGRAVITY_README_SOURCE = Path("content/docs/antigravity.md")
@@ -30,19 +30,16 @@ OPENCODE_README_SOURCE = Path("content/docs/opencode.md")
 # These are canonical source paths.  The target-relative paths are deliberately
 # separate: host packages may render a conventional top-level runtime layout
 # without creating a second authored source tree.
-COPY_TREES = (Path("content/skills"), Path("content/scripts"))
+COPY_TREES = (Path("content/skills"),)
 COPY_TREE_OUTPUTS = {
     Path("content/skills"): Path("skills"),
-    Path("content/scripts"): Path("scripts"),
 }
 COPY_FILES = (
-    Path("content/policies/execution-policy.json"),
     Path("content/policies/skills.json"),
     Path("content/policies/unslop-runtime.json"),
     Path("content/policies/authoring-runtime.json"),
 )
 COPY_FILE_OUTPUTS = {
-    Path("content/policies/execution-policy.json"): Path("assets/execution-policy.json"),
     Path("content/policies/skills.json"): Path("assets/skill-policies.json"),
     Path("content/policies/unslop-runtime.json"): Path("assets/unslop-runtime.json"),
     Path("content/policies/authoring-runtime.json"): Path("assets/authoring-runtime.json"),
@@ -51,7 +48,6 @@ COPY_LICENSES = Path("content/third-party/licenses")
 COPY_LICENSES_OUTPUT = Path("third-party/licenses")
 CLAUDE_HOOK_FILES = ("hooks.json", "inject_authoring.py", "inject_unslop.py")
 CLAUDE_POLICY_ASSET_OUTPUTS = {
-    "execution-policy.json": "execution-policy.json",
     "skills.json": "skill-policies.json",
     "unslop-runtime.json": "unslop-runtime.json",
     "authoring-runtime.json": "authoring-runtime.json",
@@ -154,7 +150,6 @@ def claude_artifact_output_relative(source_relative: str | os.PathLike[str]) -> 
     within = Path(*relative.parts[2:])
     plugin_prefix = Path("plugins") / "expskill"
     content_skills = Path("content") / "skills"
-    content_scripts = Path("content") / "scripts"
     content_third_party = Path("content") / "third-party"
     if within == content_skills or (
         len(within.parts) > len(content_skills.parts)
@@ -162,12 +157,6 @@ def claude_artifact_output_relative(source_relative: str | os.PathLike[str]) -> 
     ):
         rest = Path(*within.parts[len(content_skills.parts) :])
         return (plugin_prefix / "skills" / rest).as_posix() if rest.parts else (plugin_prefix / "skills").as_posix()
-    if within == content_scripts or (
-        len(within.parts) > len(content_scripts.parts)
-        and within.parts[: len(content_scripts.parts)] == content_scripts.parts
-    ):
-        rest = Path(*within.parts[len(content_scripts.parts) :])
-        return (plugin_prefix / "scripts" / rest).as_posix() if rest.parts else (plugin_prefix / "scripts").as_posix()
     if within == content_third_party or (
         len(within.parts) > len(content_third_party.parts)
         and within.parts[: len(content_third_party.parts)] == content_third_party.parts

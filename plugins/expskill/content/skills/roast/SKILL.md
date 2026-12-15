@@ -1,32 +1,16 @@
 ---
 name: roast
-description: Score a change with adversarial category reviewers and report each category's top issue. Only the user or another ExpSkill skill can load $roast.
+description: Score any work with one adversarial reviewer per category and report each category's top issue. Only the user or another ExpSkill skill can load $roast.
 ---
 
 # Roast
 
-## Pin the scope
+Roast whatever the user names: a diff, a branch, a whole project, a design, a running server. With nothing named, roast the current branch's changes, including uncommitted work.
 
-Pin the diff and uncommitted work per `../../rules/pin-scope.md`. Handle drift per `../../rules/pin-scope.md`. Rebind only on explicit direction and disclose mixed revisions per `../../rules/pin-scope.md`.
+1. Look at the target, then pick five to eight categories that fit it. Say in one line what good looks like for each.
+2. Launch one fresh reviewer per category, in parallel, on the models the user names. Reviewers leave the target unchanged. Each one tries to prove the work is bad from its angle, with evidence it gathered itself: files and lines, command output, measurements, screenshots.
+3. Each reviewer returns a score from 0 to 10, the single most important fix or "none", and its evidence. 0 is broken and 9 is ready for a person to review. Use decimals when the user asks for them or names a decimal target. A missing or incomplete reply scores 0.
 
-## Derive categories from the diff
+Report in chat: a table of category, score, top issue, and evidence, then the average as the overall score, the commit reviewed, and pass or fail. It passes when every category reaches the target. The target is 9 unless the user names another, and it applies to the overall score when the user says overall.
 
-Read the pinned diff first. Name five to eight categories that fit this change, with one line each saying what good looks like. Write the list with weights totaling 100 percent. Every later score uses these weights.
-
-## Review each category
-
-Spawn one adversarial reviewer per category. Reviewers run in parallel and stay read only. Each reviewer tries to disprove the change from its angle and returns exactly this JSON with nothing else around it:
-
-{"category": "<name>", "score": <0-10 integer>, "top_issue": "<single most important fix, or empty string>", "evidence": "<file paths with lines or symbols>"}
-
-9 means ready for human review. 0 means broken. Judge from evidence in this run only. Naming the top issue is the only fix shaped output.
-
-Fail closed. A missing reply, invalid JSON, or a reply missing any field counts as score 0 for that category. Keep the 0.
-
-## Report
-
-Write a short report with categories and weights, scores in a table, top issues with evidence, and the final pass or fail reason. Pass means 9 or higher in every category. Keep it under 300 lines and point at the exact pin reviewed.
-
-## Report storage
-
-Save passes to home-state run folders, one fresh folder per head, per `../../rules/evidence-report.md`. Keep the chat report as the primary verdict and point at the saved file path.
+Stop at the report. Keep it in chat, and delete the builds, renders, and other files the reviewers made.
