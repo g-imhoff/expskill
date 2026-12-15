@@ -1,0 +1,19 @@
+{
+  "name": "expskill",
+  "description": "ExpSkill plugin marketplace for Claude Code.",
+  "owner": {
+    "name": "g-imhoff"
+  },
+  "plugins": [
+    {
+      "name": "expskill",
+      "source": "./plugins/expskill",
+      "description": "Skills for prompts you would otherwise retype, plus a hook for plain writing.",
+      "version": "0.1.15",
+      "author": {
+        "name": "g-imhoff"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
