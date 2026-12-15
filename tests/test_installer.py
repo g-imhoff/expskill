@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ SHIPPED = {
     "spec": "Independently judge one immutable candidate against its accepted specification.",
     "test-engineer": "Define shared acceptance tests and regression targets for a development change.",
 }
+OPENCODE_LIST = ["opencode", "plugin", "list"]
 FAKE = r'''
 import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -67,8 +69,10 @@ elif name == "codex":
         state["codex-installed"] = True
 elif name == "opencode":
     if step == "inspect-opencode":
+        state["opencode-lists"] = state.get("opencode-lists", 0) + 1
+        loaded = state["opencode-lists"] > int(os.environ.get("OPENCODE_EMPTY_LISTS", 0))
         listing = ("ID VERSION SOURCE\nexpskill 0.1.0 " + state["opencode-target"]
-                   if state.get("opencode-target") else "No plugins found")
+                   if state.get("opencode-target") and loaded else "No plugins found")
         print(os.environ.get("OPENCODE_PLUGINS", listing))
     elif args[:2] == ["plugin", "add"]:
         if state.get("opencode-target"):
@@ -135,8 +139,9 @@ class InstallerTests(unittest.TestCase):
                     "CALL_LOG": str(self.log),
                     "DIST_SHA": SHA, "INSTALLER_SOURCE": str(INSTALLER)}
         for key in ("CODEX_HOME", "FAIL_STEP", "FAIL_COMMAND", "GIT_RESULT",
-                    "CODEX_MARKETPLACES", "OPENCODE_PLUGINS", "BASH_ENV"):
+                    "CODEX_MARKETPLACES", "OPENCODE_PLUGINS", "OPENCODE_EMPTY_LISTS", "BASH_ENV"):
             self.env.pop(key, None)
+        (self.bin / "sleep").symlink_to(shutil.which("true"))
 
     def commands(self, *names):
         for name in names:
@@ -183,7 +188,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("Claude Code", result.stdout)
         self.assertIn("Antigravity", result.stdout)
         self.assertEqual(self.calls(), [
-            ["opencode", "plugin", "list"],
+            *[OPENCODE_LIST] * 5,
             ["opencode", "plugin", "add", "opencode-expskill"],
             ["opencode", "reload"],
         ])
@@ -291,7 +296,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer("2 3\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
-            ["opencode", "plugin", "list"],
+            *[OPENCODE_LIST] * 5,
             ["opencode", "plugin", "add", "opencode-expskill"],
             ["opencode", "reload"],
             ["git", "ls-remote", REMOTE, "refs/heads/hermes-dist"],
@@ -310,7 +315,7 @@ class InstallerTests(unittest.TestCase):
         self.commands("opencode", "hermes", "claude", "agy")
         result = self.run_installer("ALL\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([call[0] for call in self.calls()], ["git", "codex", "codex", "codex", "opencode", "opencode", "opencode", "git", "hermes", "git", "claude", "claude", "claude", "claude", "git", "agy"])
+        self.assertEqual([call[0] for call in self.calls()], ["git", "codex", "codex", "codex", *["opencode"] * 7, "git", "hermes", "git", "claude", "claude", "claude", "claude", "git", "agy"])
         for host in ("Codex", "OpenCode", "Hermes", "Claude Code", "Antigravity"):
             self.assertIn("installed or updated successfully for " + host, result.stdout)
 
@@ -318,7 +323,7 @@ class InstallerTests(unittest.TestCase):
         self.commands("opencode", "git", "hermes")
         result = self.run_installer("2,OpenCode,2 3 Hermes 3\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([call[0] for call in self.calls()], ["opencode", "opencode", "opencode", "git", "hermes"])
+        self.assertEqual([call[0] for call in self.calls()], [*["opencode"] * 7, "git", "hermes"])
 
     def test_invalid_combined_selection_never_installs_partial_choice(self):
         self.commands("opencode", "git", "hermes")
@@ -334,7 +339,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Enter", result.stdout)
         self.assertEqual(self.calls(), [
-            ["opencode", "plugin", "list"],
+            *[OPENCODE_LIST] * 5,
             ["opencode", "plugin", "add", "opencode-expskill"],
             ["opencode", "reload"],
         ])
@@ -352,7 +357,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("Hermes installation or update failed", result.stderr)
         self.assertIn("installed or updated successfully for OpenCode", result.stdout)
         self.assertNotIn("installed or updated successfully for Hermes", result.stdout)
-        self.assertEqual([call[0] for call in self.calls()], ["opencode", "opencode", "opencode", "git", "hermes"])
+        self.assertEqual([call[0] for call in self.calls()], [*["opencode"] * 7, "git", "hermes"])
         self.assertFalse((self.home / ".codex").exists())
 
     def test_codex_fresh_install_creates_no_agents_directory(self):
@@ -525,6 +530,20 @@ class InstallerTests(unittest.TestCase):
                     ["opencode", "reload"],
                 ])
 
+    def test_opencode_updates_a_plugin_that_loads_after_the_first_list(self):
+        self.commands("opencode")
+        first = self.run_installer("2\n")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.log.unlink()
+        loaded = self.state()["opencode-lists"]
+        result = self.run_installer("2\n", OPENCODE_EMPTY_LISTS=str(loaded + 2))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), [
+            *[OPENCODE_LIST] * 3,
+            ["opencode", "plugin", "update", "opencode-expskill"],
+            ["opencode", "reload"],
+        ])
+
     def test_opencode_reload_failure_still_reports_success_with_restart_note(self):
         self.commands("opencode")
         result = self.run_installer("2\n", FAIL_COMMAND="opencode reload")
@@ -628,7 +647,7 @@ class InstallerTests(unittest.TestCase):
             ("1\n", "git", "network", 1),
             ("1\n", "marketplace", "network", 3),
             ("1\n", "plugin", "retry this installer", 4),
-            ("2\n", "opencode", "npm access", 2),
+            ("2\n", "opencode", "npm access", 6),
             ("3\n", "hermes", "network", 2),
         ):
             with self.subTest(step=step):
@@ -676,7 +695,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
             ["curl", "-fsSL", "https://raw.githubusercontent.com/g-imhoff/expskill/main/install.sh"],
-            ["opencode", "plugin", "list"],
+            *[OPENCODE_LIST] * 5,
             ["opencode", "plugin", "add", "opencode-expskill"],
             ["opencode", "reload"],
             ["git", "ls-remote", REMOTE, "refs/heads/hermes-dist"],

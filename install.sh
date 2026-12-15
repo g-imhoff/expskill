@@ -141,16 +141,19 @@ PY
         printf 'ExpSkill installed or updated successfully for Codex. Review and trust the plugin hook in /hooks, then start a new Codex session.\n'
         ;;
     OpenCode)
-        plugins=$(opencode plugin list) ||
-            fail 'Cannot inspect OpenCode plugins. Check the error above, then retry.'
         target=''
-        # OpenCode lists ID, VERSION, SOURCE. Retain a configured version spec
-        # as the update target and match the package name exactly.
-        while IFS=$' \t' read -r plugin_id version source rest; do
-            case "$source" in
-                opencode-expskill|opencode-expskill@*) target=$source; break ;;
-            esac
-        done <<< "$plugins"
+        for delay in 0 2 2 2 2; do
+            sleep "$delay"
+            plugins=$(opencode plugin list) ||
+                fail 'Cannot inspect OpenCode plugins. Check the error above, then retry.'
+            # OpenCode lists ID, VERSION, SOURCE. Retain a configured version spec
+            # as the update target and match the package name exactly.
+            while IFS=$' \t' read -r plugin_id version source rest; do
+                case "$source" in
+                    opencode-expskill|opencode-expskill@*) target=$source; break 2 ;;
+                esac
+            done <<< "$plugins"
+        done
         if [ -n "$target" ]; then
             opencode plugin update "$target" ||
                 fail 'OpenCode update failed. Check the error above and npm access, then retry.'
