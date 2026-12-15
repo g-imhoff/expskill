@@ -22,7 +22,7 @@ MANIFESTS = (
     "hermes/plugin.yaml",
     "opencode/package.json",
 )
-SKILL_NAMES = ["autonomous-run", "grill-me", "roast", "roast-loop", "unslop"]
+SKILL_NAMES = ["autonomous-run", "grill-me", "proposals", "roast", "roast-loop", "unslop"]
 
 
 def _files(root: Path) -> list[str]:

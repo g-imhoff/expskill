@@ -164,7 +164,7 @@ assert.ok(reminder.context.join("\n").includes(rule));
         self.assertTrue(loaded.startswith(unslop["scope"]))
         self.assertEqual(" ".join(loaded.split()), _unslop_expected())
         self.assertTrue(all(len(text) <= 4000 for text, _ in sections.values()))
-        self.assertEqual(len(skills), 5)
+        self.assertEqual(len(skills), 6)
         self.assertTrue(all(path.is_file() for path in skills.values()))
 
     def test_hermes_native_loader_and_core_preserve_the_section(self) -> None:
@@ -188,7 +188,7 @@ assert not manifest.portable
 manager._load_plugin(manifest)
 loaded = manager.list_plugins()
 assert loaded[0]["enabled"], loaded
-assert len(manager.list_plugin_skills("expskill")) == 5
+assert len(manager.list_plugin_skills("expskill")) == 6
 rendered = manager.render_system_prompt_sections({})
 assert rendered[0].content == sys.argv[3]
 loaded = "\\n\\n".join(item.content for item in rendered[1:])

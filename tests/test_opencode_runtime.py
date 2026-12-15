@@ -127,7 +127,7 @@ import(%s).then(async (module) => {
       typeof hooks['experimental.chat.system.transform'] === 'function' &&
       typeof hooks['experimental.session.compacting'] === 'function',
   );
-  assert('catalog-inventory-shape', expectedCommands.length === 5);
+  assert('catalog-inventory-shape', expectedCommands.length === 6);
 
   const userCommand = { description: 'user command', template: 'user template' };
   const config = {

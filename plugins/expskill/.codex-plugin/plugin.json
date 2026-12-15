@@ -1,7 +1,7 @@
 {
   "name": "expskill",
   "version": "0.1.14",
-  "description": "Five skills for prompts you would otherwise retype, plus a hook for plain writing.",
+  "description": "Skills for prompts you would otherwise retype, plus a hook for plain writing.",
   "repository": "https://github.com/g-imhoff/expskill",
   "author": {
     "name": "g-imhoff"
@@ -11,7 +11,7 @@
   "interface": {
     "displayName": "ExpSkill",
     "shortDescription": "Skills that save you from retyping common prompts",
-    "longDescription": "Use $roast to score work with harsh reviewers, $roast-loop to fix it until it reaches 9 of 10, $grill-me to get interviewed before you start, $autonomous-run to take an idea to a pull request, and $unslop to write plainly.",
+    "longDescription": "Use $roast to score work with harsh reviewers, $roast-loop to fix it until it reaches 9 of 10, $grill-me to get interviewed before you start, $proposals to pick between several built versions, $autonomous-run to take an idea to a pull request, and $unslop to write plainly.",
     "developerName": "g-imhoff",
     "category": "Developer Tools",
     "capabilities": [],

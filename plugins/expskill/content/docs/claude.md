@@ -1,6 +1,6 @@
 # claude-expskill
 
-ExpSkill's Claude Code marketplace contains the five skills and the session
+ExpSkill's Claude Code marketplace contains the skills and the session
 hooks. Install it with the Claude Code CLI, or pick provider `4` in the README
 launcher, which tracks the published `claude-dist` branch.
 

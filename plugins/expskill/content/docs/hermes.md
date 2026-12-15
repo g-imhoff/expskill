@@ -1,6 +1,6 @@
 # hermes-expskill
 
-ExpSkill's Hermes Agent Plugins v1 package contains the five skills and the
+ExpSkill's Hermes Agent Plugins v1 package contains the skills and the
 plugin that adds the writing instructions to the system prompt. Install it
 with the Hermes CLI.
 

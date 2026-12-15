@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "expskill",
   "version": "0.1.14",
-  "description": "Five skills for prompts you would otherwise retype, plus plain writing instructions.",
+  "description": "Skills for prompts you would otherwise retype, plus plain writing instructions.",
   "license": "MIT",
   "repository": "https://github.com/g-imhoff/expskill",
   "keywords": [

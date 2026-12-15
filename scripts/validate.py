@@ -160,6 +160,7 @@ PLUGIN_INTERFACE_FIELDS = {
 EXPECTED_SKILLS = {
     "autonomous-run",
     "grill-me",
+    "proposals",
     "roast",
     "roast-loop",
     "unslop",

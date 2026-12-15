@@ -13,7 +13,7 @@ from scripts.validate import validate_repository
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "expskill"
-EXPECTED_SKILLS = {"autonomous-run", "grill-me", "roast", "roast-loop", "unslop"}
+EXPECTED_SKILLS = {"autonomous-run", "grill-me", "proposals", "roast", "roast-loop", "unslop"}
 PLUGIN_INTERFACE_FIELDS = {
     "displayName",
     "shortDescription",

@@ -15,6 +15,7 @@ const CATALOG_SCHEMA_VERSION = "opencode-runtime.v1";
 const REQUIRED_COMMANDS = [
   "autonomous-run",
   "grill-me",
+  "proposals",
   "roast",
   "roast-loop",
   "unslop",
