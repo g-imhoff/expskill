@@ -1,6 +1,6 @@
 {
   "name": "expskill",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Skills for prompts you would otherwise retype, plus a hook for plain writing.",
   "repository": "https://github.com/g-imhoff/expskill",
   "author": {
