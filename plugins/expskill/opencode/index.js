@@ -14,6 +14,7 @@ const SKILLS_PATH = path.join(PACKAGE_ROOT, "skills");
 const CATALOG_SCHEMA_VERSION = "opencode-runtime.v1";
 const REQUIRED_COMMANDS = [
   "autonomous-run",
+  "book-to-vault",
   "grill-me",
   "proposals",
   "roast",

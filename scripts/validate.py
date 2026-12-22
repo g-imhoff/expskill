@@ -159,6 +159,7 @@ PLUGIN_INTERFACE_FIELDS = {
 }
 EXPECTED_SKILLS = {
     "autonomous-run",
+    "book-to-vault",
     "grill-me",
     "proposals",
     "roast",

@@ -127,7 +127,7 @@ class HermesPackageTests(unittest.TestCase):
         self.assertEqual(
             sorted(path.name for path in (artifact / "skills").iterdir()), list(names)
         )
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 7)
 
     def test_built_package_passes_hermes_plugin_validation(self) -> None:
         cli = hermes_cli()

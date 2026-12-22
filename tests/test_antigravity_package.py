@@ -114,7 +114,7 @@ class AntigravityPackageTests(unittest.TestCase):
         names = skill_inventory(ROOT)
         skills = artifact / "skills"
         self.assertEqual(sorted(path.name for path in skills.iterdir()), list(names))
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 7)
 
     def test_built_plugin_passes_antigravity_validation_and_isolated_install(self) -> None:
         cli = agy_cli()
@@ -130,7 +130,7 @@ class AntigravityPackageTests(unittest.TestCase):
         self.assertEqual(validate_result.returncode, 0, validate_result.stdout + validate_result.stderr)
         report = json.loads(validate_result.stdout)
         self.assertEqual(report["name"], "expskill")
-        self.assertEqual(report["components"]["skills"], 6)
+        self.assertEqual(report["components"]["skills"], 7)
         self.assertEqual(report["components"]["hooks"], 1)
         errors = [item for item in report.get("findings", []) if item.get("severity") == "error"]
         self.assertEqual(errors, [], report)
@@ -156,7 +156,7 @@ class AntigravityPackageTests(unittest.TestCase):
             plugins = json.loads(list_result.stdout)
             entry = next(item for item in plugins if item.get("name") == "expskill")
             self.assertTrue(entry["enabled"])
-            self.assertEqual(len(entry["skills"]), 6)
+            self.assertEqual(len(entry["skills"]), 7)
             self.assertEqual(entry["hooks"], ["expskill-runtime"])
 
 
