@@ -11,7 +11,7 @@
   "interface": {
     "displayName": "ExpSkill",
     "shortDescription": "Skills that save you from retyping common prompts",
-    "longDescription": "Use $roast to score work with harsh reviewers, $roast-loop to fix it until it reaches 9 of 10, $grill-me to get interviewed before you start, $proposals to pick between several built versions, $autonomous-run to take an idea to a pull request, and $unslop to write plainly.",
+    "longDescription": "Use $roast to score work with harsh reviewers, $roast-loop to fix it until it reaches 9 of 10, $grill-me to get interviewed before you start, $proposals to pick between several built versions, $autonomous-run to take an idea to a pull request, $book-to-vault to file an ebook in Obsidian, and $unslop to write plainly.",
     "developerName": "g-imhoff",
     "category": "Developer Tools",
     "capabilities": [],

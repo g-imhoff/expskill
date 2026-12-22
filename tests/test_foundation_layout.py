@@ -153,7 +153,7 @@ class FoundationLayoutTests(unittest.TestCase):
         plugin_root = ROOT / "plugins" / "expskill"
         self.assertTrue((plugin_root / ".codex-plugin" / "plugin.json").is_file())
         self.assertTrue((plugin_root / "opencode").is_dir())
-        self.assertEqual(len([path for path in (plugin_root / "content" / "skills").iterdir() if path.is_dir()]), 6)
+        self.assertEqual(len([path for path in (plugin_root / "content" / "skills").iterdir() if path.is_dir()]), 7)
         tracked = subprocess.run(
             ["git", "ls-files", "--", "packages/codex", "packages/opencode", "packages/expskill"],
             cwd=ROOT,
@@ -180,8 +180,8 @@ class FoundationLayoutTests(unittest.TestCase):
 
             artifact = source.parent / "artifact"
             build_opencode_package(source, artifact)
-            self.assertEqual(len([path for path in (artifact / "skills").iterdir() if path.is_dir()]), 6)
-            self.assertEqual(len(list((artifact / "commands").glob("*.md"))), 6)
+            self.assertEqual(len([path for path in (artifact / "skills").iterdir() if path.is_dir()]), 7)
+            self.assertEqual(len(list((artifact / "commands").glob("*.md"))), 7)
             canonical_skill = source / "plugins" / "expskill" / "content" / "skills" / "unslop" / "SKILL.md"
             self.assertEqual(
                 (artifact / "skills" / "unslop" / "SKILL.md").read_bytes(),
@@ -333,9 +333,9 @@ class FoundationLayoutTests(unittest.TestCase):
     def test_build_derives_command_activation_from_canonical_skill_policy(self) -> None:
         artifact = shared_artifact("opencode")
 
-        self.assertEqual(len([path for path in (artifact / "skills").iterdir() if path.is_dir()]), 6)
+        self.assertEqual(len([path for path in (artifact / "skills").iterdir() if path.is_dir()]), 7)
         commands = sorted((artifact / "commands").glob("*.md"))
-        self.assertEqual(len(commands), 6)
+        self.assertEqual(len(commands), 7)
         catalog = json.loads((artifact / "catalog.json").read_text(encoding="utf-8"))
         self.assertEqual(set(catalog["commands"]), {path.stem for path in commands})
         for command in commands:
@@ -361,6 +361,7 @@ class FoundationLayoutTests(unittest.TestCase):
                 "schema_version": "skill-policies.v1",
                 "allow_implicit_invocation": {
                     "autonomous-run": False,
+                    "book-to-vault": False,
                     "grill-me": False,
                     "proposals": False,
                     "roast": "maybe",

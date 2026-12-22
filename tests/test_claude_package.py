@@ -118,7 +118,7 @@ class ClaudePackageTests(unittest.TestCase):
         self.assertEqual(
             sorted(path.name for path in skills.iterdir()), list(names)
         )
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 7)
 
     def test_marketplace_manifest_names_the_built_plugin(self) -> None:
         _temporary, artifact = self.build_artifact(ROOT)
