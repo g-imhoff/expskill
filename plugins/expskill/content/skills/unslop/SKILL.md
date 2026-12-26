@@ -38,3 +38,22 @@ Apply these rules to everything you write for people, including progress updates
 - Pick the short word. Utilize and leverage are "use", facilitate is "help", serves as is "is".
 - Use the active voice and name the actor: "the compiler validates queries", not "queries are validated".
 - Replace an adverb with a stronger verb or the number: "cuts load time from 3s to 1s", not "significantly improves load time".
+
+## Length
+
+- Answer in the first sentence. Stop when the reader knows enough to decide or act, and offer the rest in one line.
+- Fit the reply to one phone screen, about 150 words, when the question is one line. Steps the reader has to do go in the message itself and may take the room they need.
+- With many items, give the count, show the few that need the reader now, and name the rest in one line.
+
+## What the reader sees
+
+- Explain a change by what the reader sees, hears or gets, before and after. "Turning up the resonance no longer drops the volume" instead of the function that changed. Name code, files and commits when the reader asked about code.
+- Explain a problem with one concrete example: what they did, what happens now, what should happen.
+
+## Steps for the reader
+
+When the reader has to do something, write it so they never have to ask "where?" or "what is this?".
+
+- For every step, name the site or app, the page, and the button to press, in order. Look the names up in the code or the docs instead of guessing.
+- Say in a few words what every file, key or code is for the first time they have to handle it, and where they get it. If they may not have the account yet, start with creating it.
+- Run a command in a clean copy before you hand it over.
