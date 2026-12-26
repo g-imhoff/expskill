@@ -1,0 +1,6 @@
+interface:
+  display_name: "Roast Loop"
+  short_description: "Roast, fix the top issues, repeat until 9 of 10"
+  default_prompt: "Use $roast-loop on the current changes until every category reaches 9 of 10."
+policy:
+  allow_implicit_invocation: false

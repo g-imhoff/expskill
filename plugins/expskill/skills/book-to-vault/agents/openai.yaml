@@ -1,0 +1,6 @@
+interface:
+  display_name: "Book to vault"
+  short_description: "Turn an ebook into a linked PDF with Obsidian notes"
+  default_prompt: "Use $book-to-vault to turn this ebook into a small PDF and add it to my Obsidian vault with notes."
+policy:
+  allow_implicit_invocation: false
