@@ -1,6 +1,6 @@
 {
   "name": "opencode-expskill",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "ExpSkill skills, commands, and hooks for OpenCode.",
   "type": "module",
   "main": "./index.js",
