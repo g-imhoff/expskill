@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "expskill",
+  "version": "0.1.17",
+  "description": "Skills for prompts you would otherwise retype, plus a hook for plain writing.",
+  "license": "MIT",
+  "repository": "https://github.com/g-imhoff/expskill",
+  "keywords": [
+    "claude-code",
+    "skills"
+  ],
+  "author": {
+    "name": "g-imhoff"
+  }
+}
